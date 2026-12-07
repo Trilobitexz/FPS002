@@ -1,0 +1,17 @@
+{
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "README.md",
+      "index.php",
+      "**/*.php",
+      "api/**",
+      "database/**",
+      ".git/**",
+      ".github/**",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  }
+}

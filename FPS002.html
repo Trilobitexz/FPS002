@@ -555,7 +555,6 @@
             </div>
             <div style="display: flex; justify-content: center; gap: 20px;">
                 <button id="start-btn">連線 (Connect)</button>
-                <button id="view-leaderboard-start-btn" style="border-color: #ffea00; color: #ffea00; background: rgba(255, 234, 0, 0.1);">英雄榜</button>
             </div>
         </div>
         
@@ -563,36 +562,9 @@
             <h1 style="color: #ff003c; text-shadow: 0 0 30px #ff003c;">機體臨界損毀</h1>
             <p class="hint" style="font-size: 26px; color:#ffffff;">戰區淨化評分: <span id="final-score" style="color: #00ffff; font-weight: bold; font-size: 42px;">0</span></p>
             <p class="hint">最終核心權限: LV <span id="final-level" style="color: #00ffcc; font-weight: bold;">1</span></p>
-            
-            <div style="margin-bottom: 25px;">
-                <input type="text" id="player-name-input" placeholder="輸入駕駛員代號以記錄戰績" maxlength="15" style="padding: 12px; font-size: 18px; background: rgba(0,0,0,0.5); border: 2px solid #00ffff; border-radius: 6px; color: #fff; text-align: center; width: 70%; font-family: 'Consolas', monospace; outline: none; box-shadow: 0 0 15px rgba(0,255,255,0.2) inset;">
-            </div>
-            
             <div style="display: flex; justify-content: center; gap: 15px;">
-                <button id="submit-score-btn" style="border-color: #00ffff; color: #00ffff; background: rgba(0, 255, 255, 0.1); padding: 12px 20px; font-size: 18px;">上傳戰績</button>
-                <button id="view-leaderboard-btn" style="border-color: #ffea00; color: #ffea00; background: rgba(255, 234, 0, 0.1); padding: 12px 20px; font-size: 18px;">英雄榜</button>
                 <button id="restart-btn" style="border-color: #ff003c; color: #ff003c; background: rgba(255, 0, 60, 0.1); padding: 12px 20px; font-size: 18px;">重啟序列</button>
             </div>
-            <div id="submit-msg" style="color: #00ffaa; margin-top: 15px; font-size: 16px; font-weight: bold; display: none;">戰績上傳成功！</div>
-        </div>
-
-        <div class="panel" style="display: none; border-color: #ffea00; box-shadow: 0 0 60px rgba(255, 234, 0, 0.2) inset, 0 20px 50px rgba(0,0,0,0.8); max-height: 80vh; overflow-y: auto;" id="leaderboard-panel">
-            <h1 style="color: #ffea00; text-shadow: 0 0 30px #ffea00; font-size: 36px;">最高權限擁有者</h1>
-            
-            <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px; color: #fff; font-size: 18px;">
-                <thead>
-                    <tr style="border-bottom: 2px solid #ffea00; color: #ffea00;">
-                        <th style="padding: 10px; text-align: left;">排名</th>
-                        <th style="padding: 10px; text-align: left;">代號</th>
-                        <th style="padding: 10px; text-align: right;">淨化評分</th>
-                        <th style="padding: 10px; text-align: center;">等級</th>
-                    </tr>
-                </thead>
-                <tbody id="leaderboard-body">
-                    </tbody>
-            </table>
-            
-            <button id="back-from-leaderboard-btn" style="border-color: #00ffff; color: #00ffff; background: rgba(0, 255, 255, 0.1); padding: 12px 40px; font-size: 18px;">返回</button>
         </div>
     </div>
 
@@ -1027,7 +999,7 @@
             document.addEventListener('pointerlockchange', () => {
                 isGameActive = (document.pointerLockElement === document.body);
                 overlay.style.display = isGameActive ? 'none' : 'flex'; document.getElementById('ui-layer').style.display = isGameActive ? 'flex' : 'none';
-                if(!isGameActive && player.health > 0) { document.getElementById('start-panel').style.display = 'block'; document.getElementById('game-over-panel').style.display = 'none'; document.getElementById('leaderboard-panel').style.display = 'none'; }
+                if(!isGameActive && player.health > 0) { document.getElementById('start-panel').style.display = 'block'; document.getElementById('game-over-panel').style.display = 'none'; }
                 for (const key in keys) keys[key] = false;
                 isFiring = false;
                 if (isGameActive) {
@@ -1087,7 +1059,6 @@
             });
             document.addEventListener('wheel', (e) => { if(!isGameActive) return; player.activeWeapon = player.activeWeapon === 1 ? 2 : 1; updateWeaponUI(); });
             
-            setupLeaderboardEvents();
         }
 
         function startDash() {
@@ -1533,16 +1504,7 @@
             isGameActive = false; document.exitPointerLock();
             document.getElementById('ui-layer').style.display = 'none'; document.getElementById('overlay').style.display = 'flex';
             document.getElementById('start-panel').style.display = 'none'; document.getElementById('game-over-panel').style.display = 'block';
-            document.getElementById('leaderboard-panel').style.display = 'none';
             document.getElementById('final-score').innerText = score; document.getElementById('final-level').innerText = player.level;
-
-            // 重置上傳按鈕狀態
-            const submitBtn = document.getElementById('submit-score-btn');
-            submitBtn.style.display = 'inline-block';
-            submitBtn.disabled = false;
-            submitBtn.innerText = '上傳戰績';
-            document.getElementById('submit-msg').style.display = 'none';
-            document.getElementById('player-name-input').value = '';
         }
 
         function resetGame() {
@@ -1566,129 +1528,6 @@
             lockedTarget = null; document.getElementById('crosshair').classList.remove('locked'); document.getElementById('target-box').style.display = 'none';
             player.activeWeapon = 1; updateWeaponUI();
             camera.position.set(0, player.height, 0); camera.rotation.set(0, 0, 0);
-        }
-
-        // ==========================================
-        // 排行榜與 API 串接邏輯
-        // ==========================================
-        function setupLeaderboardEvents() {
-            const API_SAVE = "api/save_score.php";
-            const API_GET = "api/get_scores.php";
-
-            async function requestApi(path, legacyPath, options) {
-                let response = await fetch(path, options);
-                if (response.status === 404) response = await fetch(legacyPath, options);
-                return response;
-            }
-
-            document.getElementById('submit-score-btn').addEventListener('click', async () => {
-                const nameInput = document.getElementById('player-name-input').value.trim();
-                if (!nameInput) {
-                    alert("請輸入駕駛員代號！");
-                    return;
-                }
-
-                const btn = document.getElementById('submit-score-btn');
-                btn.disabled = true;
-                btn.innerText = "上傳中...";
-
-                try {
-                    const response = await requestApi(API_SAVE, "save_score.php", {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            player_name: nameInput,
-                            score: score,
-                            level: player.level
-                        })
-                    });
-
-                    const result = await response.json();
-                    if (result.status === "success") {
-                        const msg = document.getElementById('submit-msg');
-                        msg.style.display = 'block';
-                        btn.style.display = 'none';
-                    } else {
-                        alert("上傳失敗: " + result.message);
-                        btn.disabled = false;
-                        btn.innerText = "上傳戰績";
-                    }
-                } catch (error) {
-                    console.error("API 錯誤:", error);
-                    alert("無法連接到伺服器。請確認 PHP 檔案已正確放置於伺服器上。");
-                    btn.disabled = false;
-                    btn.innerText = "上傳戰績";
-                }
-            });
-
-            const showLeaderboard = () => {
-                document.getElementById('game-over-panel').style.display = 'none';
-                document.getElementById('start-panel').style.display = 'none';
-                document.getElementById('leaderboard-panel').style.display = 'block';
-                loadLeaderboard();
-            };
-
-            document.getElementById('view-leaderboard-btn').addEventListener('click', showLeaderboard);
-            document.getElementById('view-leaderboard-start-btn').addEventListener('click', showLeaderboard);
-
-            document.getElementById('back-from-leaderboard-btn').addEventListener('click', () => {
-                document.getElementById('leaderboard-panel').style.display = 'none';
-                if (player.health <= 0 && score > 0) {
-                    document.getElementById('game-over-panel').style.display = 'block';
-                } else {
-                    document.getElementById('start-panel').style.display = 'block';
-                }
-            });
-
-            async function loadLeaderboard() {
-                const tbody = document.getElementById('leaderboard-body');
-                tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px;">資料同步中...</td></tr>';
-
-                try {
-                    const response = await requestApi(API_GET, "get_scores.php");
-                    const scores = await response.json();
-                    
-                    tbody.innerHTML = '';
-                    if (scores.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #888;">尚無戰績記錄</td></tr>';
-                        return;
-                    }
-
-                    scores.forEach((entry, index) => {
-                        const tr = document.createElement('tr');
-                        let color = '#fff';
-                        if(index === 0) color = '#ffea00';
-                        if(index === 1) color = '#c0c0c0';
-                        if(index === 2) color = '#cd7f32';
-
-                        const values = [`#${index + 1}`, String(entry.player_name ?? ''), String(entry.score ?? ''), `LV ${entry.level ?? ''}`];
-                        values.forEach((value, cellIndex) => {
-                            const cell = document.createElement('td');
-                            cell.style.padding = '10px';
-                            cell.textContent = value;
-                            if (cellIndex === 0) {
-                                cell.style.color = color;
-                                cell.style.fontWeight = 'bold';
-                            } else if (cellIndex === 1) {
-                                cell.style.fontWeight = 'bold';
-                            } else if (cellIndex === 2) {
-                                cell.style.textAlign = 'right';
-                                cell.style.color = '#00ffff';
-                                cell.style.fontFamily = "'Courier New', monospace";
-                                cell.style.fontSize = '22px';
-                            } else {
-                                cell.style.textAlign = 'center';
-                                cell.style.color = '#00ffcc';
-                            }
-                            tr.appendChild(cell);
-                        });
-                        tbody.appendChild(tr);
-                    });
-                } catch (error) {
-                    console.error("API 錯誤:", error);
-                    tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #ff003c;">資料庫連線失敗</td></tr>';
-                }
-            }
         }
 
         function requestGameFrame() {

@@ -1,53 +1,32 @@
 # FPS002
 
-Three.js 第一人稱射擊遊戲，包含武器與技能、敵人 AI、即時 HUD 和線上排行榜。
+Three.js 第一人稱射擊遊戲，使用 HTML、CSS 和 JavaScript，部署目標為 Firebase Hosting。
 
 ## 專案結構
 
 ```text
 FPS002/
-├── FPS002.html          # 遊戲入口與前端遊戲邏輯
-├── index.php            # 專案目錄的簡易首頁
-├── api/
-│   ├── db.php            # PDO 資料庫連線，讀取環境變數
-│   ├── get_scores.php    # 讀取排行榜前 10 名
-│   └── save_score.php   # 驗證並儲存玩家成績
-└── database/
-    └── schema.sql        # 排行榜資料表結構
+├── FPS002.html       # 遊戲本體
+├── index.html        # Hosting 網域根目錄導向遊戲頁
+├── firebase.json     # Firebase Hosting 設定
+├── api/              # 舊版 PHP 排行榜程式，暫不部署
+└── database/         # 舊版 MySQL 資料表定義，暫不部署
 ```
 
-## 執行需求
+## 排行榜狀態
 
-- 支援 WebGL 的現代瀏覽器
-- 網路連線，用來載入 CDN 上的 Three.js r128
-- PHP 7.3 以上，並啟用 PDO MySQL（排行榜 API 才需要）
-- MySQL 或相容資料庫（排行榜 API 才需要）
+目前先停用排行榜、成績上傳和玩家名單功能。遊戲結束畫面仍會顯示本局分數與等級。`api/` 和 `database/` 保留作為舊版參考，Firebase Hosting 設定會排除 PHP 檔案與資料庫目錄。
 
-## 本機啟動
+## 本機預覽
 
-在專案根目錄啟動 PHP 內建伺服器：
+可直接用瀏覽器開啟 `FPS002.html`。遊戲會從 CDN 載入 Three.js r128，因此需要網路連線與支援 WebGL 的瀏覽器。
+
+## Firebase Hosting
+
+需要一個 Firebase 專案。設定好專案後，從此資料夾執行：
 
 ```sh
-php -S 127.0.0.1:8000
+npx -y firebase-tools@latest deploy --only hosting
 ```
 
-開啟 <http://127.0.0.1:8000/FPS002.html>。若未設定資料庫，遊戲畫面仍可載入，但排行榜讀取與成績上傳會無法使用。
-
-## 排行榜設定
-
-建立資料庫後執行 `database/schema.sql`。PHP 執行環境需提供下列環境變數：
-
-| 變數 | 說明 |
-| --- | --- |
-| `DB_HOST` | 資料庫主機；未設定時使用 `127.0.0.1` |
-| `DB_NAME` | 資料庫名稱 |
-| `DB_USER` | 資料庫使用者 |
-| `DB_PASSWORD` | 資料庫密碼 |
-
-請在主機或 PHP 服務的環境設定中保存實際憑證，不要提交密碼或 `.env` 檔案。API 位於 `api/get_scores.php` 和 `api/save_score.php`，遊戲使用相對路徑呼叫它們。
-
-## 部署
-
-將整個專案目錄部署到支援 PHP 的網站空間，並在伺服器端設定資料庫環境變數。遊戲頁面網址為 `/FPS002/FPS002.html`（依網站實際目錄調整）。若只部署靜態 HTML，遊戲本體可執行，但排行榜需要 PHP 與 MySQL 才能使用。
-
-成績由瀏覽器提交；伺服器會檢查欄位格式與數值範圍，但目前沒有伺服器端遊戲驗證或防刷分機制。
+Firebase Hosting 只發布遊戲頁，不會執行 PHP，也不會連線舊 MySQL。之後若要恢復排行榜，需另行接上 Firebase Firestore 並設定安全規則。
