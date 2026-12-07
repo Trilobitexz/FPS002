@@ -1572,9 +1572,14 @@
         // 排行榜與 API 串接邏輯
         // ==========================================
         function setupLeaderboardEvents() {
-            // 使用相對路徑，前提是 PHP 檔案與此 HTML 檔案放在同一目錄
             const API_SAVE = "api/save_score.php";
             const API_GET = "api/get_scores.php";
+
+            async function requestApi(path, legacyPath, options) {
+                let response = await fetch(path, options);
+                if (response.status === 404) response = await fetch(legacyPath, options);
+                return response;
+            }
 
             document.getElementById('submit-score-btn').addEventListener('click', async () => {
                 const nameInput = document.getElementById('player-name-input').value.trim();
@@ -1588,7 +1593,7 @@
                 btn.innerText = "上傳中...";
 
                 try {
-                    const response = await fetch(API_SAVE, {
+                    const response = await requestApi(API_SAVE, "save_score.php", {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -1640,7 +1645,7 @@
                 tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px;">資料同步中...</td></tr>';
 
                 try {
-                    const response = await fetch(API_GET);
+                    const response = await requestApi(API_GET, "get_scores.php");
                     const scores = await response.json();
                     
                     tbody.innerHTML = '';
