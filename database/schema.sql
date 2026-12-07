@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS leaderboard (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    player_name VARCHAR(15) NOT NULL,
+    score INT UNSIGNED NOT NULL,
+    level INT UNSIGNED NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    INDEX idx_leaderboard_score (score)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

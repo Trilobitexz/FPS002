@@ -655,7 +655,10 @@
         
         let enemies = [], turrets = [], bullets = [], particles = [], missiles = [], obstacles = [], dynamicProps = [], explosions = [];
         let lockedTarget = null;
-        let raycaster = new THREE.Raycaster();
+        const targetBuffer = [];
+        let minimapContext = null;
+        let animationFrameId = null;
+        let gameTime = 0;
 
         let screenShakeTime = 0, screenShakeIntensity = 0, hitStopTimer = 0;
         
@@ -666,6 +669,20 @@
             health: 100, maxHealth: 100, level: 1, kills: 0, killsToNext: 5, damageMult: 1.0,
             isDashing: false, dashSpeed: 220, dashDuration: 0.15, dashTimer: 0, dashCooldown: 1.0, dashCdTimer: 0, dashDirection: new THREE.Vector3(),
             activeWeapon: 1, railgunCd: 1.8, railgunTimer: 0, skillCooldown: 4.5, skillCdTimer: 0
+        };
+
+        const scratch = {
+            move: new THREE.Vector3(),
+            playerBox: new THREE.Box3(),
+            playerBoxSize: new THREE.Vector3(3.5, player.height * 2, 3.5),
+            lineMidpoint: new THREE.Vector3(),
+            targetPosition: new THREE.Vector3(),
+            targetDirection: new THREE.Vector3(),
+            forward: new THREE.Vector3(),
+            up: new THREE.Vector3(),
+            right: new THREE.Vector3(),
+            wobble: new THREE.Vector3(),
+            playerForward: new THREE.Vector3()
         };
         
         let keys = { w: false, a: false, s: false, d: false, space: false, shift: false, r: false, 1: false, 2: false };
@@ -691,14 +708,16 @@
 
             renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
             renderer.setSize(window.innerWidth, window.innerHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
             renderer.outputEncoding = THREE.sRGBEncoding;
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.2;
             document.body.appendChild(renderer.domElement);
 
+            minimapContext = document.getElementById('minimap').getContext('2d');
             clock = new THREE.Clock();
-            buildEnvironment(); setupInputs(); animate();
+            buildEnvironment(); setupInputs();
+            renderer.render(scene, camera);
         }
 
         function buildEnvironment() {
@@ -904,12 +923,12 @@
         }
 
         function useSupernova() {
+            const allTargets = [...enemies, ...turrets];
             for(let i=0; i<80; i++) {
                 const dir = new THREE.Vector3((Math.random()-0.5), (Math.random()-0.5), (Math.random()-0.5)).normalize();
                 const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2.5, 6).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffea00, blending: THREE.AdditiveBlending }));
                 mesh.position.copy(camera.position); scene.add(mesh);
                 
-                const allTargets = [...enemies, ...turrets];
                 const target = allTargets.length > 0 ? allTargets[Math.floor(Math.random() * allTargets.length)] : null;
                 
                 missiles.push({ 
@@ -930,18 +949,47 @@
             bullets.push({ mesh: group, dir: dir, speed: speed, life: 3.0, damage: damage });
         }
 
+        function disposeObject3D(object) {
+            const geometries = new Set();
+            const materials = new Set();
+            object.traverse(child => {
+                if (child.geometry) geometries.add(child.geometry);
+                if (Array.isArray(child.material)) child.material.forEach(material => materials.add(material));
+                else if (child.material) materials.add(child.material);
+            });
+            geometries.forEach(geometry => geometry.dispose());
+            materials.forEach(material => material.dispose());
+        }
+
+        function removeAndDispose(object) {
+            if (object.parent) object.parent.remove(object);
+            disposeObject3D(object);
+        }
+
+        function releaseParticle(particle) {
+            if (particle.mesh.parent) particle.mesh.parent.remove(particle.mesh);
+            const resources = particle.resources;
+            resources.remaining--;
+            if (resources.remaining === 0) {
+                resources.geometry.dispose();
+                resources.material.dispose();
+            }
+        }
+
         // ==========================================
         // 視覺回饋與特效系統 (Visual FX)
         // ==========================================
         function createParticles(position, color, count = 10, scale = 1) {
+            if (count <= 0) return;
             const geo = new THREE.CylinderGeometry(0.05*scale, 0.05*scale, 1.5*scale, 4).rotateX(Math.PI/2);
             const mat = new THREE.MeshBasicMaterial({ color: color, blending: THREE.AdditiveBlending });
+            const resources = { geometry: geo, material: mat, remaining: count };
             
             for(let i=0; i<count; i++) {
                 const p = new THREE.Mesh(geo, mat); p.position.copy(position);
                 const dir = new THREE.Vector3((Math.random()-0.5), (Math.random()-0.5), (Math.random()-0.5)).normalize();
                 p.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir);
-                scene.add(p); particles.push({ mesh: p, vel: dir.multiplyScalar(20 + Math.random()*40), life: 0.2 + Math.random()*0.3 });
+                scene.add(p); particles.push({ mesh: p, vel: dir.multiplyScalar(20 + Math.random()*40), life: 0.2 + Math.random()*0.3, resources });
             }
         }
 
@@ -980,6 +1028,29 @@
                 isGameActive = (document.pointerLockElement === document.body);
                 overlay.style.display = isGameActive ? 'none' : 'flex'; document.getElementById('ui-layer').style.display = isGameActive ? 'flex' : 'none';
                 if(!isGameActive && player.health > 0) { document.getElementById('start-panel').style.display = 'block'; document.getElementById('game-over-panel').style.display = 'none'; document.getElementById('leaderboard-panel').style.display = 'none'; }
+                for (const key in keys) keys[key] = false;
+                isFiring = false;
+                if (isGameActive) {
+                    clock.start();
+                    requestGameFrame();
+                } else {
+                    clock.stop();
+                    if (animationFrameId !== null) {
+                        cancelAnimationFrame(animationFrameId);
+                        animationFrameId = null;
+                    }
+                    player.isDashing = false;
+                    player.dashTimer = 0;
+                    player.velocity.set(0, 0, 0);
+                    document.getElementById('speed-lines').style.opacity = '0';
+                    screenShakeTime = 0;
+                    screenShakeIntensity = 0;
+                    hitStopTimer = 0;
+                    document.body.style.transform = 'none';
+                    camera.fov = 75;
+                    camera.updateProjectionMatrix();
+                    renderer.render(scene, camera);
+                }
             });
 
             document.addEventListener('mousemove', (e) => {
@@ -1007,7 +1078,13 @@
 
             document.addEventListener('mousedown', (e) => { if(e.button === 0) isFiring = true; });
             document.addEventListener('mouseup', (e) => { if(e.button === 0) isFiring = false; });
-            window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                if (!isGameActive) renderer.render(scene, camera);
+            });
             document.addEventListener('wheel', (e) => { if(!isGameActive) return; player.activeWeapon = player.activeWeapon === 1 ? 2 : 1; updateWeaponUI(); });
             
             setupLeaderboardEvents();
@@ -1020,8 +1097,7 @@
             player.dashDirection.set(right, 0, -forward).normalize().applyQuaternion(camera.quaternion);
             player.dashDirection.y = 0; player.dashDirection.normalize();
 
-            const step = () => { camera.fov += (110 - camera.fov)*0.3; camera.updateProjectionMatrix(); if(player.isDashing) requestAnimationFrame(step); };
-            requestAnimationFrame(step); document.getElementById('speed-lines').style.opacity = '1';
+            document.getElementById('speed-lines').style.opacity = '1';
         }
 
         function updateWeaponUI() {
@@ -1039,13 +1115,11 @@
 
             if (player.isDashing) {
                 player.dashTimer -= delta;
-                camera.position.add(player.dashDirection.clone().multiplyScalar(player.dashSpeed * delta));
+                camera.position.addScaledVector(player.dashDirection, player.dashSpeed * delta);
                 player.velocity.y = 0; 
                 
                 if (player.dashTimer <= 0) {
                     player.isDashing = false; document.getElementById('speed-lines').style.opacity = '0';
-                    const step = () => { camera.fov += (75 - camera.fov)*0.2; camera.updateProjectionMatrix(); if(Math.abs(camera.fov-75)>0.5) requestAnimationFrame(step); else camera.fov=75; };
-                    requestAnimationFrame(step);
                 }
             } else {
                 if (keys.space) {
@@ -1055,18 +1129,19 @@
                 player.velocity.y -= player.gravity * delta;
                 player.velocity.y = Math.max(-90, Math.min(70, player.velocity.y)); 
 
-                const moveDir = new THREE.Vector3(Number(keys.d)-Number(keys.a), 0, Number(keys.s)-Number(keys.w)).normalize();
+                const moveDir = scratch.move.set(Number(keys.d)-Number(keys.a), 0, Number(keys.s)-Number(keys.w)).normalize();
                 moveDir.applyQuaternion(camera.quaternion).setY(0).normalize().multiplyScalar(player.baseSpeed * delta);
                 camera.position.add(moveDir); camera.position.y += player.velocity.y * delta;
             }
 
-            const pBox = new THREE.Box3().setFromCenterAndSize(camera.position, new THREE.Vector3(3.5, player.height*2, 3.5));
-            obstacles.forEach(obs => {
+            const pBox = scratch.playerBox.setFromCenterAndSize(camera.position, scratch.playerBoxSize);
+            for (let i = 0; i < obstacles.length; i++) {
+                const obs = obstacles[i];
                 if (obs && obs.userData && obs.userData.box && obs.userData.box.intersectsBox(pBox)) {
-                    const push = new THREE.Vector3(camera.position.x - obs.position.x, 0, camera.position.z - obs.position.z).normalize();
+                    const push = scratch.move.set(camera.position.x - obs.position.x, 0, camera.position.z - obs.position.z).normalize();
                     camera.position.x += push.x * 3.0; camera.position.z += push.z * 3.0;
                 }
-            });
+            }
 
             if (camera.position.y <= player.height) { camera.position.y = player.height; player.velocity.y = 0; }
             camera.position.x = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, camera.position.x));
@@ -1081,31 +1156,40 @@
             }
 
             // --- 智慧輔助瞄準 (黏性鎖定 + UI 投影) ---
-            const allTargets = [...enemies, ...turrets];
+            targetBuffer.length = 0;
+            for (let i = 0; i < enemies.length; i++) targetBuffer.push(enemies[i]);
+            for (let i = 0; i < turrets.length; i++) targetBuffer.push(turrets[i]);
             
             // 驗證當前鎖定目標是否依然有效
-            if (lockedTarget && (!lockedTarget.userData || lockedTarget.userData.health <= 0 || !checkLineOfSight(camera.position, lockedTarget.userData.head ? lockedTarget.position.clone().setY(lockedTarget.position.y+5) : lockedTarget.position))) {
-                lockedTarget = null;
+            if (lockedTarget) {
+                if (!lockedTarget.userData || lockedTarget.userData.health <= 0) {
+                    lockedTarget = null;
+                } else {
+                    scratch.targetPosition.copy(lockedTarget.position);
+                    if (lockedTarget.userData.head) scratch.targetPosition.y += 5;
+                    if (!checkLineOfSight(camera.position, scratch.targetPosition)) lockedTarget = null;
+                }
             }
 
             if (!lockedTarget) {
                 let bestTarget = null; let minScore = Infinity;
-                const centerAim = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+                const centerAim = scratch.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
                 
-                allTargets.forEach(t => {
-                    if (!t || !t.userData || t.userData.health <= 0) return;
-                    const tPos = t.userData.head ? t.position.clone().setY(t.position.y+5) : t.position;
-                    if (!checkLineOfSight(camera.position, tPos)) return;
+                for (let i = 0; i < targetBuffer.length; i++) {
+                    const t = targetBuffer[i];
+                    if (!t || !t.userData || t.userData.health <= 0) continue;
+                    scratch.targetPosition.copy(t.position);
+                    if (t.userData.head) scratch.targetPosition.y += 5;
+                    if (!checkLineOfSight(camera.position, scratch.targetPosition)) continue;
 
-                    const dir = new THREE.Vector3().subVectors(tPos, camera.position).normalize();
+                    const dir = scratch.targetDirection.subVectors(scratch.targetPosition, camera.position).normalize();
                     const angle = centerAim.angleTo(dir);
-                    const dist = camera.position.distanceTo(tPos);
-                    
+                    const dist = camera.position.distanceTo(scratch.targetPosition);
                     if (angle < 0.25 && dist < 500) {
-                        const score = angle * 100 + dist; 
-                        if (score < minScore) { minScore = score; bestTarget = t; }
+                        const targetScore = angle * 100 + dist;
+                        if (targetScore < minScore) { minScore = targetScore; bestTarget = t; }
                     }
-                });
+                }
                 lockedTarget = bestTarget;
             }
             
@@ -1114,8 +1198,10 @@
             // 更新 2D 追蹤框 (Target Box)
             const targetBox = document.getElementById('target-box');
             if (lockedTarget) {
-                const tPos = lockedTarget.userData.head ? lockedTarget.position.clone().setY(lockedTarget.position.y+5) : lockedTarget.position;
-                const vector = tPos.clone().project(camera);
+                scratch.targetPosition.copy(lockedTarget.position);
+                if (lockedTarget.userData.head) scratch.targetPosition.y += 5;
+                const dist = camera.position.distanceTo(scratch.targetPosition);
+                const vector = scratch.targetPosition.project(camera);
                 
                 // 確保在相機前方
                 if (vector.z < 1) {
@@ -1126,7 +1212,6 @@
                     targetBox.style.top = `${y}px`;
                     
                     // 根據距離縮放框框
-                    const dist = camera.position.distanceTo(tPos);
                     const scale = Math.max(0.6, Math.min(1.5, 150 / dist));
                     targetBox.style.transform = `translate(-50%, -50%) scale(${scale})`;
                 } else {
@@ -1146,23 +1231,28 @@
                     let target = m.target;
                     if (!target || !target.userData || target.userData.health <= 0) {
                         let newMinDist = Infinity;
-                        allTargets.forEach(e => {
-                            if(!e || !e.userData || e.userData.health <= 0) return;
-                            const tPos = e.userData.head ? e.position.clone().setY(e.position.y+5) : e.position;
-                            const d = m.mesh.position.distanceTo(tPos);
-                            if (d < newMinDist && m.dir.dot(new THREE.Vector3().subVectors(tPos, m.mesh.position).normalize()) > -0.2) { newMinDist = d; target = e; }
-                        });
+                        for (let targetIndex = 0; targetIndex < targetBuffer.length; targetIndex++) {
+                            const e = targetBuffer[targetIndex];
+                            if (!e || !e.userData || e.userData.health <= 0) continue;
+                            scratch.targetPosition.copy(e.position);
+                            if (e.userData.head) scratch.targetPosition.y += 5;
+                            const d = m.mesh.position.distanceTo(scratch.targetPosition);
+                            const towardTarget = scratch.targetDirection.subVectors(scratch.targetPosition, m.mesh.position).normalize();
+                            if (d < newMinDist && m.dir.dot(towardTarget) > -0.2) { newMinDist = d; target = e; }
+                        }
                         m.target = target;
                     }
 
                     if (target) {
-                        const tPos = target.userData.head ? target.position.clone().setY(target.position.y+5) : target.position;
-                        m.dir.lerp(new THREE.Vector3().subVectors(tPos, m.mesh.position).normalize(), delta * m.turnSpeed).normalize();
+                        scratch.targetPosition.copy(target.position);
+                        if (target.userData.head) scratch.targetPosition.y += 5;
+                        scratch.targetDirection.subVectors(scratch.targetPosition, m.mesh.position).normalize();
+                        m.dir.lerp(scratch.targetDirection, delta * m.turnSpeed).normalize();
                     }
                 }
 
-                m.mesh.position.add(m.dir.clone().multiplyScalar(m.speed * delta));
-                m.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), m.dir);
+                m.mesh.position.addScaledVector(m.dir, m.speed * delta);
+                m.mesh.quaternion.setFromUnitVectors(scratch.forward.set(0, 0, 1), m.dir);
                 
                 if(m.halo) {
                     m.halo.rotation.z += delta * 10;
@@ -1170,22 +1260,25 @@
                 }
 
                 if(m.wobbleAmp) {
-                    const up = new THREE.Vector3(0,1,0).applyQuaternion(m.mesh.quaternion);
-                    const right = new THREE.Vector3(1,0,0).applyQuaternion(m.mesh.quaternion);
-                    const wobble = up.multiplyScalar(Math.cos(m.timeOffset * m.wobbleFreq)).add(right.multiplyScalar(Math.sin(m.timeOffset * m.wobbleFreq)));
-                    m.mesh.position.add(wobble.multiplyScalar(m.wobbleAmp * delta * 15));
+                    const up = scratch.up.set(0, 1, 0).applyQuaternion(m.mesh.quaternion);
+                    const right = scratch.right.set(1, 0, 0).applyQuaternion(m.mesh.quaternion);
+                    const wobble = scratch.wobble.copy(up).multiplyScalar(Math.cos(m.timeOffset * m.wobbleFreq));
+                    wobble.addScaledVector(right, Math.sin(m.timeOffset * m.wobbleFreq));
+                    m.mesh.position.addScaledVector(wobble, m.wobbleAmp * delta * 15);
                 }
 
                 let hit = false;
                 for(let k=0; k<obstacles.length; k++) { if(obstacles[k] && obstacles[k].userData.box && obstacles[k].userData.box.containsPoint(m.mesh.position)) { hit = true; break; } }
                 
                 if (!hit) {
-                    allTargets.forEach(t => {
-                        if (hit || !t || !t.userData || t.userData.health <= 0) return;
+                    for (let targetIndex = 0; targetIndex < targetBuffer.length; targetIndex++) {
+                        const t = targetBuffer[targetIndex];
+                        if (hit || !t || !t.userData || t.userData.health <= 0) continue;
                         const hitRadius = t.userData.head ? 6.0 : (t.userData.type === 'HEAVY' ? 6.0 : 4.0);
-                        const tPos = t.userData.head ? t.position.clone().setY(t.position.y+6) : t.position;
-                        
-                        if (m.mesh.position.distanceTo(tPos) < hitRadius) {
+                        scratch.targetPosition.copy(t.position);
+                        if (t.userData.head) scratch.targetPosition.y += 6;
+
+                        if (m.mesh.position.distanceTo(scratch.targetPosition) < hitRadius) {
                             hit = true; createExplosion(m.mesh.position, m.color, 1.5); showHitMarker();
                             t.userData.health -= m.damage;
                             
@@ -1197,10 +1290,10 @@
                             
                             if (t.userData.health <= 0) { if(t.userData.head) handleTurretDeath(t); else handleEnemyDeath(t); }
                         }
-                    });
+                    }
                 }
 
-                if (hit || m.life <= 0) { scene.remove(m.mesh); missiles.splice(i, 1); }
+                if (hit || m.life <= 0) { removeAndDispose(m.mesh); missiles.splice(i, 1); }
             }
 
             // --- 敵方子彈更新 ---
@@ -1208,7 +1301,7 @@
                 const b = bullets[i]; b.life -= delta;
                 if(b.life < 0.3) b.mesh.scale.multiplyScalar(0.8); 
                 
-                b.mesh.position.add(b.dir.clone().multiplyScalar(b.speed * delta));
+                b.mesh.position.addScaledVector(b.dir, b.speed * delta);
                 
                 let hit = false;
                 for(let k=0; k<obstacles.length; k++){ if(obstacles[k] && obstacles[k].userData.box && obstacles[k].userData.box.containsPoint(b.mesh.position)) { hit = true; break; } }
@@ -1219,16 +1312,19 @@
                     triggerScreenShake(30, 0.2);
                 }
                 
-                if (hit || b.life <= 0) { scene.remove(b.mesh); bullets.splice(i, 1); }
+                if (hit || b.life <= 0) { removeAndDispose(b.mesh); bullets.splice(i, 1); }
             }
 
             // --- 粒子與爆炸更新 ---
             for (let i = particles.length - 1; i >= 0; i--) {
                 const p = particles[i]; p.life -= delta; 
                 p.vel.y -= 30 * delta; 
-                p.mesh.position.add(p.vel.clone().multiplyScalar(delta)); 
-                if (p.vel.lengthSq() > 0.1) p.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), p.vel.clone().normalize());
-                if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+                p.mesh.position.addScaledVector(p.vel, delta);
+                if (p.vel.lengthSq() > 0.1) {
+                    scratch.targetDirection.copy(p.vel).normalize();
+                    p.mesh.quaternion.setFromUnitVectors(scratch.up.set(0, 1, 0), scratch.targetDirection);
+                }
+                if (p.life <= 0) { releaseParticle(p); particles.splice(i, 1); }
             }
             
             for (let i = explosions.length - 1; i >= 0; i--) {
@@ -1247,23 +1343,27 @@
                     ex.mesh.material.opacity = 0.8 * (1 - progress);
                 }
                 
-                if (ex.life <= 0) { scene.remove(ex.mesh); explosions.splice(i, 1); }
+                if (ex.life <= 0) { removeAndDispose(ex.mesh); explosions.splice(i, 1); }
             }
 
             // ================= 地電砲臺 AI =================
             if (turrets.length < CONFIG.turretCap && Math.random() < 0.05) spawnTurret();
-            turrets.forEach(t => {
-                if(!t || !t.userData || t.userData.health <= 0) return;
+            for (let turretIndex = 0; turretIndex < turrets.length; turretIndex++) {
+                const t = turrets[turretIndex];
+                if(!t || !t.userData || t.userData.health <= 0) continue;
 
                 const dist = t.position.distanceTo(camera.position);
-                const canSee = checkLineOfSight(t.position.clone().setY(t.position.y+8), camera.position);
+                const origin = scratch.targetPosition.copy(t.position);
+                origin.y += 8;
+                const canSee = checkLineOfSight(origin, camera.position);
                 
                 t.userData.timer += delta;
                 
                 if (t.userData.state === 'AIM') {
-                    const targetDir = new THREE.Vector3().subVectors(camera.position, t.position.clone().setY(t.position.y+8)).normalize();
-                    const currentDir = new THREE.Vector3(0,0,1).applyQuaternion(t.userData.head.quaternion);
-                    t.userData.head.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), currentDir.lerp(targetDir, delta*5).normalize());
+                    const targetDir = scratch.targetDirection.subVectors(camera.position, origin).normalize();
+                    const currentDir = scratch.forward.set(0, 0, 1).applyQuaternion(t.userData.head.quaternion);
+                    currentDir.lerp(targetDir, delta * 5).normalize();
+                    t.userData.head.quaternion.setFromUnitVectors(scratch.up.set(0, 0, 1), currentDir);
                     
                     if (dist < 350 && canSee && t.userData.timer > 3.5) {
                         t.userData.state = 'WARN'; t.userData.timer = 0;
@@ -1276,21 +1376,23 @@
                     if(t.userData.timer < 0.6) t.userData.head.lookAt(camera.position); 
                     if(t.userData.timer > 1.0) { 
                         t.userData.state = 'FIRE'; t.userData.timer = 0;
-                        if(t.userData.warningLine) { t.userData.head.remove(t.userData.warningLine); t.userData.warningLine = null; }
+                        if(t.userData.warningLine) { removeAndDispose(t.userData.warningLine); t.userData.warningLine = null; }
                         
-                        const fireDir = new THREE.Vector3(0,0,1).applyQuaternion(t.userData.head.quaternion);
-                        const origin = t.position.clone().setY(t.position.y+8);
+                        const fireDir = scratch.targetDirection.set(0, 0, 1).applyQuaternion(t.userData.head.quaternion);
+                        origin.copy(t.position);
+                        origin.y += 8;
                         
                         const laser = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.0, 500).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xff003c, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending }));
-                        laser.position.copy(origin).add(fireDir.clone().multiplyScalar(250)); laser.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), fireDir);
+                        laser.position.copy(origin).addScaledVector(fireDir, 250);
+                        laser.quaternion.setFromUnitVectors(scratch.up.set(0, 0, 1), fireDir);
                         scene.add(laser);
                         explosions.push({ mesh: laser, life: 0.6, maxLife: 0.6, maxScale: 0.1, type: 'laser' });
                         
                         if(!player.isDashing) {
-                            const pToOrigin = new THREE.Vector3().subVectors(camera.position, origin);
+                            const pToOrigin = scratch.move.subVectors(camera.position, origin);
                             const projLength = pToOrigin.dot(fireDir);
                             if(projLength > 0 && projLength < 500) {
-                                if(pToOrigin.sub(fireDir.multiplyScalar(projLength)).length() < 6.0) {
+                                if(pToOrigin.addScaledVector(fireDir, -projLength).length() < 6.0) {
                                     takeDamage(50); triggerScreenShake(50, 0.3);
                                 }
                             }
@@ -1299,13 +1401,14 @@
                 } else if (t.userData.state === 'FIRE') {
                     if(t.userData.timer > 2.0) { t.userData.state = 'AIM'; t.userData.timer = 0; }
                 }
-            });
+            }
 
             // ================= 無人機 AI =================
             if (enemies.length < CONFIG.enemyCap && Math.random() < 0.05) spawnEnemy();
             
-            enemies.forEach(enemy => {
-                if(!enemy || !enemy.userData || enemy.userData.health <= 0) return;
+            for (let enemyIndex = 0; enemyIndex < enemies.length; enemyIndex++) {
+                const enemy = enemies[enemyIndex];
+                if(!enemy || !enemy.userData || enemy.userData.health <= 0) continue;
                 
                 const specs = enemy.userData.specs;
                 enemy.lookAt(camera.position);
@@ -1323,29 +1426,32 @@
                 enemy.userData.orbitAngle += delta * (specs.speed / 25) * enemy.userData.orbitDir;
                 const orbitRadius = enemy.userData.type === 'HEAVY' ? 70 : 35;
                 
-                const targetPos = camera.position.clone();
+                const targetPos = scratch.targetPosition.copy(camera.position);
                 targetPos.x += Math.cos(enemy.userData.orbitAngle) * orbitRadius; targetPos.z += Math.sin(enemy.userData.orbitAngle) * orbitRadius; targetPos.y = enemy.position.y;
 
                 if (dist > orbitRadius * 1.5) {
-                    const straightDir = new THREE.Vector3().subVectors(camera.position, enemy.position).normalize();
-                    straightDir.y = 0; enemy.position.add(straightDir.multiplyScalar(specs.speed * delta));
+                    const straightDir = scratch.targetDirection.subVectors(camera.position, enemy.position).normalize();
+                    straightDir.y = 0;
+                    enemy.position.addScaledVector(straightDir, specs.speed * delta);
                 } else {
-                    enemy.position.add(new THREE.Vector3().subVectors(targetPos, enemy.position).normalize().multiplyScalar(specs.speed * delta));
+                    const orbitDirection = scratch.targetDirection.subVectors(targetPos, enemy.position).normalize();
+                    enemy.position.addScaledVector(orbitDirection, specs.speed * delta);
                 }
 
                 if (dist < 200 && time - enemy.userData.lastFire > specs.fireRate) {
                     if(checkLineOfSight(enemy.position, camera.position) || Math.random() < 0.1) {
-                        createEnemyBullet(enemy.position, new THREE.Vector3().subVectors(camera.position, enemy.position).normalize(), specs.bulletSpeed, enemy.userData.type === 'HEAVY' ? 20 : 10, specs.bulletSize);
+                        const bulletDirection = scratch.targetDirection.subVectors(camera.position, enemy.position).normalize();
+                        createEnemyBullet(enemy.position, bulletDirection, specs.bulletSpeed, enemy.userData.type === 'HEAVY' ? 20 : 10, specs.bulletSize);
                         enemy.userData.lastFire = time + (Math.random() * 0.3);
                     }
                 }
-            });
+            }
             
             updateMinimap();
         }
 
         function checkLineOfSight(start, end) {
-            const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+            const mid = scratch.lineMidpoint.addVectors(start, end).multiplyScalar(0.5);
             for(let i=0; i<obstacles.length; i++) { if(obstacles[i] && obstacles[i].userData.box && obstacles[i].userData.box.containsPoint(mid)) return false; }
             return true;
         }
@@ -1357,16 +1463,15 @@
             createExplosion(enemy.position, enemy.userData.specs.color, enemy.userData.type === 'HEAVY' ? 6 : 3.5);
             addScore(enemy.userData.specs.score);
             const index = enemies.indexOf(enemy); if(index > -1) enemies.splice(index, 1);
-            scene.remove(enemy); if (lockedTarget === enemy) lockedTarget = null;
+            removeAndDispose(enemy); if (lockedTarget === enemy) lockedTarget = null;
             addExp();
         }
 
         function handleTurretDeath(turret) {
             createExplosion(turret.position.clone().setY(turret.position.y+5), 0xff0000, 8);
             addScore(300);
-            if(turret.userData.warningLine) turret.userData.head.remove(turret.userData.warningLine);
             const index = turrets.indexOf(turret); if(index > -1) turrets.splice(index, 1);
-            scene.remove(turret); if (lockedTarget === turret) lockedTarget = null;
+            removeAndDispose(turret); if (lockedTarget === turret) lockedTarget = null;
             addExp();
         }
 
@@ -1390,11 +1495,12 @@
         }
 
         function updateMinimap() {
-            const canvas = document.getElementById('minimap'); const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, 180, 180);
+            const ctx = minimapContext;
+            ctx.clearRect(0, 0, 180, 180);
             ctx.fillStyle = '#00ffff'; ctx.beginPath(); ctx.arc(90, 90, 4, 0, Math.PI*2); ctx.fill();
 
             const scale = 180 / (CONFIG.arenaSize * 2.2);
-            const playerDir = new THREE.Vector3(); camera.getWorldDirection(playerDir);
+            const playerDir = camera.getWorldDirection(scratch.playerForward);
             const playerRot = Math.atan2(playerDir.x, playerDir.z);
 
             const drawBlip = (obj, color, size = 3) => {
@@ -1442,18 +1548,20 @@
         function resetGame() {
             player.level = 1; player.kills = 0; player.killsToNext = 5; player.damageMult = 1.0; player.maxHealth = 100; player.health = player.maxHealth;
             player.baseSpeed = 50; player.dashSpeed = 220; player.dashCdTimer = 0; player.skillCdTimer = 0; player.railgunTimer = 0; score = 0; 
+            gameTime = 0; lastFireTime = 0;
             
             const hb = document.getElementById('health-bar'); hb.style.width = '100%'; hb.style.background = 'linear-gradient(90deg, #00ffff, #00ffaa)'; hb.style.boxShadow = '0 0 20px #00ffff';
             document.getElementById('player-level').innerText = player.level; document.getElementById('player-kills').innerText = player.kills;
             document.getElementById('player-kills-next').innerText = player.killsToNext; document.getElementById('stat-boost-text').innerText = `OUTPUT +0% | MOBILITY 100%`;
             document.getElementById('score').innerText = score;
             
-            enemies.forEach(e => scene.remove(e)); enemies = [];
-            turrets.forEach(t => { if(t && t.userData && t.userData.warningLine) t.userData.head.remove(t.userData.warningLine); scene.remove(t); }); turrets = [];
-            bullets.forEach(b => scene.remove(b.mesh)); bullets = [];
-            particles.forEach(p => scene.remove(p.mesh)); particles = [];
-            explosions.forEach(ex => scene.remove(ex.mesh)); explosions = [];
-            missiles.forEach(m => scene.remove(m.mesh)); missiles = [];
+            enemies.forEach(removeAndDispose); enemies = [];
+            turrets.forEach(removeAndDispose); turrets = [];
+            bullets.forEach(b => removeAndDispose(b.mesh)); bullets = [];
+            particles.forEach(releaseParticle); particles = [];
+            explosions.forEach(ex => removeAndDispose(ex.mesh)); explosions = [];
+            missiles.forEach(m => removeAndDispose(m.mesh)); missiles = [];
+            targetBuffer.length = 0;
             
             lockedTarget = null; document.getElementById('crosshair').classList.remove('locked'); document.getElementById('target-box').style.display = 'none';
             player.activeWeapon = 1; updateWeaponUI();
@@ -1465,8 +1573,8 @@
         // ==========================================
         function setupLeaderboardEvents() {
             // 使用相對路徑，前提是 PHP 檔案與此 HTML 檔案放在同一目錄
-            const API_SAVE = "save_score.php";
-            const API_GET = "get_scores.php";
+            const API_SAVE = "api/save_score.php";
+            const API_GET = "api/get_scores.php";
 
             document.getElementById('submit-score-btn').addEventListener('click', async () => {
                 const nameInput = document.getElementById('player-name-input').value.trim();
@@ -1548,12 +1656,27 @@
                         if(index === 1) color = '#c0c0c0';
                         if(index === 2) color = '#cd7f32';
 
-                        tr.innerHTML = `
-                            <td style="padding: 10px; color: ${color}; font-weight: bold;">#${index + 1}</td>
-                            <td style="padding: 10px; font-weight: bold;">${entry.player_name}</td>
-                            <td style="padding: 10px; text-align: right; color: #00ffff; font-family: 'Courier New', monospace; font-size: 22px;">${entry.score}</td>
-                            <td style="padding: 10px; text-align: center; color: #00ffcc;">LV ${entry.level}</td>
-                        `;
+                        const values = [`#${index + 1}`, String(entry.player_name ?? ''), String(entry.score ?? ''), `LV ${entry.level ?? ''}`];
+                        values.forEach((value, cellIndex) => {
+                            const cell = document.createElement('td');
+                            cell.style.padding = '10px';
+                            cell.textContent = value;
+                            if (cellIndex === 0) {
+                                cell.style.color = color;
+                                cell.style.fontWeight = 'bold';
+                            } else if (cellIndex === 1) {
+                                cell.style.fontWeight = 'bold';
+                            } else if (cellIndex === 2) {
+                                cell.style.textAlign = 'right';
+                                cell.style.color = '#00ffff';
+                                cell.style.fontFamily = "'Courier New', monospace";
+                                cell.style.fontSize = '22px';
+                            } else {
+                                cell.style.textAlign = 'center';
+                                cell.style.color = '#00ffcc';
+                            }
+                            tr.appendChild(cell);
+                        });
                         tbody.appendChild(tr);
                     });
                 } catch (error) {
@@ -1563,25 +1686,41 @@
             }
         }
 
+        function requestGameFrame() {
+            if (isGameActive && animationFrameId === null) {
+                animationFrameId = requestAnimationFrame(animate);
+            }
+        }
+
         function animate() {
-            requestAnimationFrame(animate);
-            const delta = Math.min(clock.getDelta(), 0.1); const time = clock.getElapsedTime();
+            animationFrameId = null;
+            if (!isGameActive) return;
+            const delta = Math.min(clock.getDelta(), 0.1);
+            gameTime += delta;
+            const time = gameTime;
 
-            if (isGameActive) { 
-                if (hitStopTimer > 0) {
-                    hitStopTimer -= delta;
-                } else {
-                    updatePlayer(delta); updateCombat(delta, time); 
-                }
+            if (hitStopTimer > 0) {
+                hitStopTimer -= delta;
+            } else {
+                updatePlayer(delta); updateCombat(delta, time);
+            }
 
-                if (screenShakeTime > 0) {
-                    screenShakeTime -= delta;
-                    document.body.style.transform = `translate(${(Math.random() - 0.5) * screenShakeIntensity}px, ${(Math.random() - 0.5) * screenShakeIntensity}px)`;
-                } else if (screenShakeTime < 0) {
-                    screenShakeTime = 0; document.body.style.transform = 'none';
-                }
+            if (screenShakeTime > 0) {
+                screenShakeTime -= delta;
+                document.body.style.transform = `translate(${(Math.random() - 0.5) * screenShakeIntensity}px, ${(Math.random() - 0.5) * screenShakeIntensity}px)`;
+            } else if (screenShakeTime < 0) {
+                screenShakeTime = 0; document.body.style.transform = 'none';
+            }
+
+            const targetFov = player.isDashing ? 110 : 75;
+            const fovBlend = 1 - Math.pow(player.isDashing ? 0.7 : 0.8, delta * 60);
+            const nextFov = camera.fov + (targetFov - camera.fov) * fovBlend;
+            if (Math.abs(nextFov - camera.fov) > 0.01) {
+                camera.fov = nextFov;
+                camera.updateProjectionMatrix();
             }
             renderer.render(scene, camera);
+            requestGameFrame();
         }
         window.onload = init;
     </script>
