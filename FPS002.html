@@ -268,6 +268,36 @@
             transform: translate(-50%, -50%) scale(1.5);
         }
 
+        #crosshair.beam-mode .ch-ring.outer {
+            border-style: solid;
+            border-color: rgba(0, 255, 255, 0.68);
+            animation-duration: 12s;
+        }
+
+        #crosshair.beam-mode .ch-ring.inner {
+            border-style: solid;
+            border-color: rgba(0, 255, 255, 0.32);
+            animation-duration: 8s;
+        }
+
+        #crosshair.beam-mode .ch-dot {
+            width: 6px;
+            height: 6px;
+            background-color: #ffffff;
+            box-shadow: 0 0 12px #00ffff, 0 0 3px #ffffff;
+        }
+
+        #crosshair.beam-ready .ch-ring.outer,
+        #crosshair.beam-ready .ch-ring.inner {
+            border-color: #9dffb6;
+            box-shadow: 0 0 12px rgba(90, 255, 145, 0.72);
+        }
+
+        #crosshair.beam-ready .ch-dot {
+            background-color: #9dffb6;
+            box-shadow: 0 0 14px #5cff91, 0 0 4px #ffffff;
+        }
+
         #target-box {
             position: absolute;
             width: 80px; height: 80px;
@@ -597,7 +627,7 @@
     <div id="overlay">
         <div class="panel" id="start-panel">
             <h1>黎明協議 : 終極打擊</h1>
-            <p class="hint">已加載：俯仰一致的 3D 向量移動、衝刺姿態回饋、導引彈尾跡、軌道炮核心光束與超新星脈衝提示。</p>
+            <p class="hint">軌道炮會沿畫面中央準心檢查 3D 目標；準心轉綠表示光束會命中。其餘已加載：向量移動、彈體尾跡與超新星脈衝提示。</p>
             <div class="controls">
                 <div><span>W A S D</span> 向量移動</div>
                 <div><span>滑鼠左鍵</span> 武裝開火</div>
@@ -683,6 +713,7 @@
         
         let enemies = [], turrets = [], bullets = [], particles = [], missiles = [], obstacles = [], dynamicProps = [], explosions = [];
         let lockedTarget = null;
+        const beamRaycaster = new THREE.Raycaster();
         const targetBuffer = [];
         let minimapContext = null;
         let animationFrameId = null;
@@ -1035,7 +1066,7 @@
             player.railgunTimer = player.railgunCd;
 
             const centerAim = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-            const origin = camera.position.clone().add(new THREE.Vector3(0, -1.0, 0)); 
+            const origin = camera.position.clone();
 
             const length = 1000;
             const laser = new THREE.Mesh(
@@ -1056,37 +1087,57 @@
             scene.add(laser);
             explosions.push({ mesh: laser, life: 0.8, maxLife: 0.8, maxScale: 0.1, type: 'laser' });
 
-            let heavyHitLanded = false;
-            let beamHitPosition = null;
-            let nearestHitDistance = Infinity;
             const allTargets = [...enemies, ...turrets];
-            allTargets.forEach(t => {
-                if (t && t.userData && t.userData.health > 0) {
-                    const tPos = t.userData.head ? t.position.clone().setY(t.position.y+6) : t.position;
-                    const pToOrigin = new THREE.Vector3().subVectors(tPos, origin);
-                    const projLength = pToOrigin.dot(centerAim);
-                    
-                    if(projLength > 0 && projLength < length) {
-                        const distToLine = pToOrigin.sub(centerAim.clone().multiplyScalar(projLength)).length();
-                        if(distToLine < 18.0) { 
-                            heavyHitLanded = true;
-                            if (projLength < nearestHitDistance) {
-                                nearestHitDistance = projLength;
-                                beamHitPosition = tPos.clone();
-                            }
-                            t.userData.health -= WEAPONS[2].damage * player.damageMult;
-                            showHitMarker();
-                            if(t.userData.health <= 0) { if(t.userData.head) handleTurretDeath(t); else handleEnemyDeath(t); }
-                        }
-                    }
+            const beamHits = getBeamTargetHits(origin, centerAim, length, allTargets);
+            const heavyHitLanded = beamHits.length > 0;
+            const beamHitPosition = beamHits[0]?.point.clone() ?? null;
+            beamHits.forEach(({ target }) => {
+                if (!target.userData || target.userData.health <= 0) return;
+                target.userData.health -= WEAPONS[2].damage * player.damageMult;
+                if (target.userData.health <= 0) {
+                    if (target.userData.head) handleTurretDeath(target);
+                    else handleEnemyDeath(target);
                 }
             });
+            if (heavyHitLanded) showHitMarker();
 
             createBeamMuzzle(origin, WEAPONS[2].color);
             if (beamHitPosition) createBeamImpact(beamHitPosition, centerAim, WEAPONS[2].color);
             camera.rotation.x += 0.12; triggerScreenShake(30, 0.2);
             pulseWeaponUI('slot-2');
             if (heavyHitLanded) hitStopTimer = 0.05;
+        }
+
+        function getBeamTargetHits(origin, direction, range, targets) {
+            const liveTargets = targets.filter(target => target && target.userData && target.userData.health > 0);
+            const targetRoots = new Set(liveTargets);
+            liveTargets.forEach(target => target.updateMatrixWorld(true));
+            beamRaycaster.set(origin, direction);
+            beamRaycaster.near = 0;
+            beamRaycaster.far = range;
+
+            const intersections = beamRaycaster.intersectObjects(liveTargets, true);
+            const seenTargets = new Set();
+            const targetHits = [];
+            intersections.forEach(intersection => {
+                let target = intersection.object;
+                while (target && !targetRoots.has(target)) target = target.parent;
+                if (!target || seenTargets.has(target) || target.userData.health <= 0) return;
+                seenTargets.add(target);
+                targetHits.push({ target, point: intersection.point, distance: intersection.distance });
+            });
+            return targetHits;
+        }
+
+        function updateBeamReticle() {
+            const crosshair = document.getElementById('crosshair');
+            if (player.activeWeapon !== 2) {
+                crosshair.classList.remove('beam-ready');
+                return;
+            }
+            const direction = scratch.forward.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+            const hits = getBeamTargetHits(camera.position, direction, 1000, targetBuffer);
+            crosshair.classList.toggle('beam-ready', hits.length > 0);
         }
 
         function useSupernova() {
@@ -1368,6 +1419,10 @@
         function updateWeaponUI() {
             document.getElementById('slot-1').classList.toggle('active', player.activeWeapon === 1);
             document.getElementById('slot-2').classList.toggle('active', player.activeWeapon === 2);
+            const crosshair = document.getElementById('crosshair');
+            crosshair.classList.toggle('beam-mode', player.activeWeapon === 2);
+            crosshair.classList.toggle('locked', player.activeWeapon === 1 && lockedTarget !== null);
+            if (player.activeWeapon !== 2) crosshair.classList.remove('beam-ready');
         }
 
         // ==========================================
@@ -1471,11 +1526,11 @@
                 lockedTarget = bestTarget;
             }
             
-            document.getElementById('crosshair').classList.toggle('locked', lockedTarget !== null);
+            document.getElementById('crosshair').classList.toggle('locked', player.activeWeapon === 1 && lockedTarget !== null);
 
             // 更新 2D 追蹤框 (Target Box)
             const targetBox = document.getElementById('target-box');
-            if (lockedTarget) {
+            if (lockedTarget && player.activeWeapon === 1) {
                 scratch.targetPosition.copy(lockedTarget.position);
                 if (lockedTarget.userData.head) scratch.targetPosition.y += 5;
                 const dist = camera.position.distanceTo(scratch.targetPosition);
@@ -1748,6 +1803,7 @@
             }
             
             updateMinimap();
+            updateBeamReticle();
         }
 
         function checkLineOfSight(start, end) {
