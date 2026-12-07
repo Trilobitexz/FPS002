@@ -303,7 +303,7 @@
             width: 80px; height: 80px;
             pointer-events: none;
             display: none;
-            transition: width 0.1s, height 0.1s;
+            transition: left 0.06s linear, top 0.06s linear, transform 0.08s ease-out;
         }
         #target-box .tb-corner {
             position: absolute; width: 20px; height: 20px; 
@@ -627,7 +627,7 @@
     <div id="overlay">
         <div class="panel" id="start-panel">
             <h1>黎明協議 : 終極打擊</h1>
-            <p class="hint">軌道炮會沿畫面中央準心檢查 3D 目標；準心轉綠表示光束會命中。其餘已加載：向量移動、彈體尾跡與超新星脈衝提示。</p>
+            <p class="hint">準心對準敵機可取得導引鎖定；紅色追蹤框代表導引彈已鎖定，軌道炮準心轉綠代表光束會命中。粒子、彈體尾跡與超新星脈衝已就緒。</p>
             <div class="controls">
                 <div><span>W A S D</span> 向量移動</div>
                 <div><span>滑鼠左鍵</span> 武裝開火</div>
@@ -715,6 +715,10 @@
         let lockedTarget = null;
         const beamRaycaster = new THREE.Raycaster();
         const targetBuffer = [];
+        const PARTICLE_LIMIT = 640;
+        const PARTICLE_POOL_LIMIT_PER_COLOR = 180;
+        const particlePools = new Map();
+        const AUTO_LOCK = { acquireAngle: 0.2, retainAngle: 0.29, maxRange: 500, retainRange: 540 };
         let minimapContext = null;
         let animationFrameId = null;
         let gameTime = 0;
@@ -1023,7 +1027,17 @@
             const origin = camera.position.clone().add(offset);
 
             const dir = centerAim.clone();
-            dir.x += (Math.random()-0.5) * 1.8; dir.y += (Math.random()-0.5) * 1.8; dir.normalize();
+            const shotTarget = lockedTarget && lockedTarget.userData && lockedTarget.userData.health > 0 ? lockedTarget : null;
+            if (shotTarget) {
+                getTargetAimPosition(shotTarget, scratch.targetPosition);
+                dir.subVectors(scratch.targetPosition, origin).normalize();
+            } else {
+                const spread = 0.32;
+                scratch.right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+                scratch.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+                dir.addScaledVector(scratch.right, (Math.random() - 0.5) * spread);
+                dir.addScaledVector(scratch.up, (Math.random() - 0.5) * spread).normalize();
+            }
 
             const group = new THREE.Group();
             
@@ -1053,7 +1067,7 @@
 
             missiles.push({ 
                 mesh: group, halo: halo, dir: dir, speed: 200, damage: weapon.damage * player.damageMult, life: 3.5, 
-                isHoming: true, target: lockedTarget, color: weapon.color, turnSpeed: 8.0,
+                isHoming: true, target: shotTarget, color: weapon.color, turnSpeed: shotTarget ? 12.0 : 8.0,
                 timeOffset: Math.random() * 10, wobbleFreq: 12 + Math.random()*8, wobbleAmp: 3.5
             });
             
@@ -1140,6 +1154,12 @@
             crosshair.classList.toggle('beam-ready', hits.length > 0);
         }
 
+        function getTargetAimPosition(target, out) {
+            out.copy(target.position);
+            if (target.userData && target.userData.head) out.y += 5;
+            return out;
+        }
+
         function useSupernova() {
             triggerSkillFlash();
             createExplosion(camera.position, 0xffea00, 5);
@@ -1207,29 +1227,42 @@
         }
 
         function releaseParticle(particle) {
-            if (particle.mesh.parent) particle.mesh.parent.remove(particle.mesh);
-            const resources = particle.resources;
-            resources.remaining--;
-            if (resources.remaining === 0) {
-                resources.geometry.dispose();
-                resources.material.dispose();
-            }
+            const mesh = particle.mesh;
+            if (mesh.parent) mesh.parent.remove(mesh);
+            mesh.visible = false;
+            mesh.scale.set(1, 1, 1);
+            const pool = particlePools.get(particle.poolKey);
+            if (pool && pool.length < PARTICLE_POOL_LIMIT_PER_COLOR) pool.push(mesh);
         }
 
         // ==========================================
         // 視覺回饋與特效系統 (Visual FX)
         // ==========================================
         function createParticles(position, color, count = 10, scale = 1) {
-            if (count <= 0) return;
-            const geo = new THREE.CylinderGeometry(0.05*scale, 0.05*scale, 1.5*scale, 4).rotateX(Math.PI/2);
-            const mat = new THREE.MeshBasicMaterial({ color: color, blending: THREE.AdditiveBlending });
-            const resources = { geometry: geo, material: mat, remaining: count };
-            
-            for(let i=0; i<count; i++) {
-                const p = new THREE.Mesh(geo, mat); p.position.copy(position);
-                const dir = new THREE.Vector3((Math.random()-0.5), (Math.random()-0.5), (Math.random()-0.5)).normalize();
-                p.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir);
-                scene.add(p); particles.push({ mesh: p, vel: dir.multiplyScalar(20 + Math.random()*40), life: 0.2 + Math.random()*0.3, resources });
+            const available = Math.max(0, PARTICLE_LIMIT - particles.length);
+            const emitCount = Math.min(Math.floor(count), available);
+            if (emitCount <= 0) return;
+
+            const colorKey = (Number(color) >>> 0).toString(16);
+            const poolKey = `burst-${colorKey}`;
+            if (!particlePools.has(poolKey)) particlePools.set(poolKey, []);
+            const pool = particlePools.get(poolKey);
+            const geometry = getSharedRenderAsset('burst-particle-geometry', () => new THREE.CylinderGeometry(0.05, 0.05, 1.5, 4).rotateX(Math.PI/2));
+            const material = getSharedRenderAsset(`burst-particle-material-${colorKey}`, () => new THREE.MeshBasicMaterial({ color: Number(color) >>> 0, blending: THREE.AdditiveBlending }));
+
+            for(let i=0; i<emitCount; i++) {
+                const mesh = pool.pop() || new THREE.Mesh(geometry, material);
+                const velocity = mesh.userData.burstVelocity || (mesh.userData.burstVelocity = new THREE.Vector3());
+                velocity.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize();
+                mesh.position.copy(position);
+                mesh.quaternion.setFromUnitVectors(scratch.forward.set(0, 0, 1), velocity);
+                mesh.scale.setScalar(scale);
+                mesh.visible = true;
+                velocity.multiplyScalar(20 + Math.random()*40);
+                scene.add(mesh);
+
+                const life = 0.2 + Math.random()*0.3;
+                particles.push({ mesh, vel: velocity, life, maxLife: life, baseScale: scale, poolKey });
             }
         }
 
@@ -1492,39 +1525,42 @@
             targetBuffer.length = 0;
             for (let i = 0; i < enemies.length; i++) targetBuffer.push(enemies[i]);
             for (let i = 0; i < turrets.length; i++) targetBuffer.push(turrets[i]);
+            const centerAim = scratch.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+            let currentLockScore = Infinity;
             
             // 驗證當前鎖定目標是否依然有效
             if (lockedTarget) {
                 if (!lockedTarget.userData || lockedTarget.userData.health <= 0) {
                     lockedTarget = null;
                 } else {
-                    scratch.targetPosition.copy(lockedTarget.position);
-                    if (lockedTarget.userData.head) scratch.targetPosition.y += 5;
-                    if (!checkLineOfSight(camera.position, scratch.targetPosition)) lockedTarget = null;
-                }
-            }
-
-            if (!lockedTarget) {
-                let bestTarget = null; let minScore = Infinity;
-                const centerAim = scratch.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
-                
-                for (let i = 0; i < targetBuffer.length; i++) {
-                    const t = targetBuffer[i];
-                    if (!t || !t.userData || t.userData.health <= 0) continue;
-                    scratch.targetPosition.copy(t.position);
-                    if (t.userData.head) scratch.targetPosition.y += 5;
-                    if (!checkLineOfSight(camera.position, scratch.targetPosition)) continue;
-
-                    const dir = scratch.targetDirection.subVectors(scratch.targetPosition, camera.position).normalize();
-                    const angle = centerAim.angleTo(dir);
-                    const dist = camera.position.distanceTo(scratch.targetPosition);
-                    if (angle < 0.25 && dist < 500) {
-                        const targetScore = angle * 100 + dist;
-                        if (targetScore < minScore) { minScore = targetScore; bestTarget = t; }
+                    getTargetAimPosition(lockedTarget, scratch.targetPosition);
+                    const lockedDirection = scratch.targetDirection.subVectors(scratch.targetPosition, camera.position).normalize();
+                    const lockedAngle = centerAim.angleTo(lockedDirection);
+                    const lockedDistance = camera.position.distanceTo(scratch.targetPosition);
+                    if (lockedAngle > AUTO_LOCK.retainAngle || lockedDistance > AUTO_LOCK.retainRange || !checkLineOfSight(camera.position, scratch.targetPosition)) {
+                        lockedTarget = null;
+                    } else {
+                        currentLockScore = (lockedAngle / AUTO_LOCK.acquireAngle) * 0.72 + (lockedDistance / AUTO_LOCK.maxRange) * 0.28;
                     }
                 }
-                lockedTarget = bestTarget;
             }
+
+            let bestTarget = null; let bestScore = Infinity;
+            for (let i = 0; i < targetBuffer.length; i++) {
+                const t = targetBuffer[i];
+                if (!t || !t.userData || t.userData.health <= 0) continue;
+                getTargetAimPosition(t, scratch.targetPosition);
+                if (!checkLineOfSight(camera.position, scratch.targetPosition)) continue;
+
+                const dir = scratch.targetDirection.subVectors(scratch.targetPosition, camera.position).normalize();
+                const angle = centerAim.angleTo(dir);
+                const dist = camera.position.distanceTo(scratch.targetPosition);
+                if (angle < AUTO_LOCK.acquireAngle && dist < AUTO_LOCK.maxRange) {
+                    const targetScore = (angle / AUTO_LOCK.acquireAngle) * 0.72 + (dist / AUTO_LOCK.maxRange) * 0.28;
+                    if (targetScore < bestScore) { bestScore = targetScore; bestTarget = t; }
+                }
+            }
+            if (bestTarget && (!lockedTarget || (bestTarget !== lockedTarget && bestScore + 0.16 < currentLockScore))) lockedTarget = bestTarget;
             
             document.getElementById('crosshair').classList.toggle('locked', player.activeWeapon === 1 && lockedTarget !== null);
 
@@ -1653,6 +1689,7 @@
                 const p = particles[i]; p.life -= delta; 
                 p.vel.y -= 30 * delta; 
                 p.mesh.position.addScaledVector(p.vel, delta);
+                p.mesh.scale.setScalar(p.baseScale * Math.max(0.08, p.life / p.maxLife));
                 if (p.vel.lengthSq() > 0.1) {
                     scratch.targetDirection.copy(p.vel).normalize();
                     p.mesh.quaternion.setFromUnitVectors(scratch.up.set(0, 1, 0), scratch.targetDirection);
