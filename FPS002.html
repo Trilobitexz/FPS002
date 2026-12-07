@@ -332,6 +332,11 @@
             transform: translateY(-8px);
         }
 
+        .weapon-slot.firing { animation: weapon-kick 0.16s ease-out; }
+        @keyframes weapon-kick {
+            50% { filter: brightness(1.8); transform: translateY(-12px) scale(1.025); }
+        }
+
         .weapon-slot .key-hint {
             font-size: 13px;
             color: #aaaaaa;
@@ -361,6 +366,23 @@
             font-size: 15px;
             letter-spacing: 1px;
         }
+
+        .skill-status, .weapon-status {
+            position: relative;
+            z-index: 2;
+            margin-top: 5px;
+            color: #9fcbd0;
+            font-size: 11px;
+            letter-spacing: 1.5px;
+            text-shadow: none;
+        }
+
+        .skill-box.ready .skill-status, .weapon-slot.ready .weapon-status {
+            color: #aaffd8;
+            text-shadow: 0 0 8px rgba(80, 255, 190, 0.75);
+        }
+
+        .skill-box.ready { box-shadow: 0 0 16px rgba(0, 255, 210, 0.24), 0 4px 15px rgba(0,0,0,0.5); }
 
         .cd-bar-fill {
             position: absolute;
@@ -416,6 +438,36 @@
             transition: opacity 0.15s;
             pointer-events: none;
             z-index: 3;
+        }
+
+        #speed-lines::before {
+            content: '';
+            position: absolute;
+            inset: -20%;
+            background: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 5.5deg, rgba(95, 248, 255, 0.62) 5.7deg 5.9deg, transparent 6.1deg 12deg);
+            -webkit-mask-image: radial-gradient(ellipse at center, transparent 0 22%, #000 66%);
+            mask-image: radial-gradient(ellipse at center, transparent 0 22%, #000 66%);
+            animation: none;
+        }
+
+        #speed-lines.active::before { animation: dash-streak 0.7s linear infinite; }
+
+        @keyframes dash-streak { to { transform: rotate(360deg) scale(1.08); } }
+
+        #skill-flash {
+            position: absolute;
+            inset: 0;
+            z-index: 4;
+            pointer-events: none;
+            opacity: 0;
+            background: radial-gradient(circle at center, rgba(255, 250, 180, 0.7) 0%, rgba(255, 234, 0, 0.22) 18%, transparent 62%);
+        }
+
+        #skill-flash.active { animation: nova-flash 0.42s ease-out forwards; }
+        @keyframes nova-flash {
+            0% { opacity: 0.9; transform: scale(0.55); }
+            45% { opacity: 0.48; }
+            100% { opacity: 0; transform: scale(1.35); }
         }
 
         #overlay {
@@ -534,6 +586,7 @@
     <div id="vignette"></div>
     <div id="damage-overlay"></div>
     <div id="speed-lines"></div>
+    <div id="skill-flash"></div>
     <div id="levelup-msg">SYSTEM UPGRADE</div>
 
     <div id="target-box">
@@ -544,7 +597,7 @@
     <div id="overlay">
         <div class="panel" id="start-panel">
             <h1>黎明協議 : 終極打擊</h1>
-            <p class="hint">已加載：圓形曲率能量導彈、高能環狀衝擊波、全息三維空間投影瞄準系統。</p>
+            <p class="hint">已加載：俯仰一致的 3D 向量移動、衝刺姿態回饋、導引彈尾跡、軌道炮核心光束與超新星脈衝提示。</p>
             <div class="controls">
                 <div><span>W A S D</span> 向量移動</div>
                 <div><span>滑鼠左鍵</span> 武裝開火</div>
@@ -607,15 +660,18 @@
             <div class="weapon-slot" id="slot-2">
                 <div class="key-hint">[2] 滾輪下</div> 
                 HEAVY RAILGUN
+                <div class="weapon-status" id="railgun-status">READY</div>
                 <div id="railgun-cd-bar" class="cd-bar-fill" style="background: rgba(0,255,255,0.2);"></div>
             </div>
             
             <div class="skill-box" style="border-color: #ffea00; margin-left: 30px; box-shadow: 0 0 10px rgba(255, 234, 0, 0.2);">
                 <div class="skill-name" style="color: #ffea00; text-shadow: 0 0 8px #ffea00;">SUPERNOVA (R)</div>
+                <div class="skill-status" id="skill-status">READY</div>
                 <div id="skill-cd-bar" class="cd-bar-fill" style="background: rgba(255,234,0,0.3);"></div>
             </div>
             <div class="skill-box">
                 <div class="skill-name">THRUSTER (Shift)</div>
+                <div class="skill-status" id="dash-status">READY</div>
                 <div id="dash-cd-bar" class="cd-bar-fill" style="background: rgba(0, 255, 255, 0.3);"></div>
             </div>
         </div>
@@ -640,7 +696,8 @@
             height: 3.0, baseSpeed: 50, gravity: 60, velocity: new THREE.Vector3(),
             health: 100, maxHealth: 100, level: 1, kills: 0, killsToNext: 5, damageMult: 1.0,
             isDashing: false, dashSpeed: 220, dashDuration: 0.15, dashTimer: 0, dashCooldown: 1.0, dashCdTimer: 0, dashDirection: new THREE.Vector3(),
-            activeWeapon: 1, railgunCd: 1.8, railgunTimer: 0, skillCooldown: 4.5, skillCdTimer: 0
+            activeWeapon: 1, railgunCd: 1.8, railgunTimer: 0, skillCooldown: 4.5, skillCdTimer: 0,
+            thrustFxTimer: 0, cameraLean: 0
         };
 
         const scratch = {
@@ -940,6 +997,11 @@
             const shell = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ color: weapon.color, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending }));
             
             group.add(core); group.add(halo); group.add(shell);
+            const trail = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -18), new THREE.Vector3(0, 0, -2)]),
+                new THREE.LineBasicMaterial({ color: weapon.color, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending })
+            );
+            group.add(trail);
             group.position.copy(origin); group.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), dir);
             scene.add(group);
 
@@ -949,7 +1011,8 @@
                 timeOffset: Math.random() * 10, wobbleFreq: 12 + Math.random()*8, wobbleAmp: 3.5
             });
             
-            fireSide *= -1; camera.rotation.x += 0.003; 
+            fireSide *= -1; camera.rotation.x += 0.003;
+            pulseWeaponUI('slot-1');
         }
 
         function fireWeapon2() {
@@ -960,8 +1023,9 @@
             const origin = camera.position.clone().add(new THREE.Vector3(0, -1.0, 0)); 
 
             const length = 1000;
-            const laser = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, length, 16).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: WEAPONS[2].coreColor, blending: THREE.AdditiveBlending }));
+            const laser = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, length, 16).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: WEAPONS[2].coreColor, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending }));
             laser.add(new THREE.Mesh(new THREE.CylinderGeometry(6.0, 6.0, length, 12).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: WEAPONS[2].color, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending })));
+            laser.add(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, length, 8).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending })));
             
             laser.position.copy(origin).add(centerAim.clone().multiplyScalar(length/2));
             laser.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1), centerAim);
@@ -989,15 +1053,22 @@
                 }
             });
 
-            camera.rotation.x += 0.12; triggerScreenShake(30, 0.2); 
+            camera.rotation.x += 0.12; triggerScreenShake(30, 0.2);
+            pulseWeaponUI('slot-2');
             if (heavyHitLanded) hitStopTimer = 0.05;
         }
 
         function useSupernova() {
+            triggerSkillFlash();
+            createExplosion(camera.position, 0xffea00, 5);
             const allTargets = [...enemies, ...turrets];
             for(let i=0; i<80; i++) {
                 const dir = new THREE.Vector3((Math.random()-0.5), (Math.random()-0.5), (Math.random()-0.5)).normalize();
                 const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2.5, 6).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffea00, blending: THREE.AdditiveBlending }));
+                mesh.add(new THREE.Line(
+                    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -14), new THREE.Vector3(0, 0, -2)]),
+                    new THREE.LineBasicMaterial({ color: 0xfff7a1, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending })
+                ));
                 mesh.position.copy(camera.position); scene.add(mesh);
                 
                 const target = allTargets.length > 0 ? allTargets[Math.floor(Math.random() * allTargets.length)] : null;
@@ -1015,8 +1086,14 @@
             const group = new THREE.Group();
             group.add(new THREE.Mesh(new THREE.CylinderGeometry(0, size*1.5, size*5, 6).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({ color: 0xffffff })));
             group.add(new THREE.Mesh(new THREE.SphereGeometry(size*6, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff003c, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending })));
+            group.add(new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -14), new THREE.Vector3(0, 0, -2)]),
+                new THREE.LineBasicMaterial({ color: 0xff174f, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending })
+            ));
             
-            group.position.copy(origin).add(dir.clone().multiplyScalar(6)); scene.add(group);
+            group.position.copy(origin).add(dir.clone().multiplyScalar(6));
+            group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+            scene.add(group);
             bullets.push({ mesh: group, dir: dir, speed: speed, life: 3.0, damage: damage });
         }
 
@@ -1087,6 +1164,29 @@
             setTimeout(() => { marker.style.opacity = '0'; marker.style.transform = 'translate(-50%, -50%) scale(1.0)'; }, 100);
         }
 
+        function pulseWeaponUI(slotId) {
+            const slot = document.getElementById(slotId);
+            slot.classList.remove('firing');
+            void slot.offsetWidth;
+            slot.classList.add('firing');
+            setTimeout(() => slot.classList.remove('firing'), 180);
+        }
+
+        function triggerSkillFlash() {
+            const flash = document.getElementById('skill-flash');
+            flash.classList.remove('active');
+            void flash.offsetWidth;
+            flash.classList.add('active');
+        }
+
+        function updateCooldownReadout(elementId, slotSelector, remaining) {
+            const readout = document.getElementById(elementId);
+            const ready = remaining <= 0;
+            const label = ready ? 'READY' : `${Math.ceil(remaining * 10) / 10}s`;
+            if (readout.textContent !== label) readout.textContent = label;
+            readout.closest(slotSelector).classList.toggle('ready', ready);
+        }
+
         // ==========================================
         // 玩家輸入控制
         // ==========================================
@@ -1113,7 +1213,10 @@
                     player.isDashing = false;
                     player.dashTimer = 0;
                     player.velocity.set(0, 0, 0);
+                    player.cameraLean = 0;
+                    camera.rotation.z = 0;
                     document.getElementById('speed-lines').style.opacity = '0';
+                    document.getElementById('speed-lines').classList.remove('active');
                     screenShakeTime = 0;
                     screenShakeIntensity = 0;
                     hitStopTimer = 0;
@@ -1164,10 +1267,12 @@
             player.isDashing = true; player.dashTimer = player.dashDuration; player.dashCdTimer = player.dashCooldown;
             let forward = Number(keys.w) - Number(keys.s), right = Number(keys.d) - Number(keys.a);
             if(forward===0 && right===0) forward = 1;
-            player.dashDirection.set(right, 0, -forward).normalize().applyQuaternion(camera.quaternion);
+            player.dashDirection.set(right, 0, -forward).normalize().applyAxisAngle(scratch.up.set(0, 1, 0), camera.rotation.y);
             player.dashDirection.y = 0; player.dashDirection.normalize();
 
-            document.getElementById('speed-lines').style.opacity = '1';
+            const speedLines = document.getElementById('speed-lines');
+            speedLines.style.opacity = '0.92';
+            speedLines.classList.add('active');
         }
 
         function updateWeaponUI() {
@@ -1182,6 +1287,9 @@
             if(player.dashCdTimer > 0) { player.dashCdTimer -= delta; document.getElementById('dash-cd-bar').style.transform = `scaleY(${Math.max(0, player.dashCdTimer/player.dashCooldown)})`; }
             if(player.skillCdTimer > 0) { player.skillCdTimer -= delta; document.getElementById('skill-cd-bar').style.transform = `scaleY(${Math.max(0, player.skillCdTimer/player.skillCooldown)})`; }
             if(player.railgunTimer > 0) { player.railgunTimer -= delta; document.getElementById('railgun-cd-bar').style.transform = `scaleY(${Math.max(0, player.railgunTimer/player.railgunCd)})`; }
+            updateCooldownReadout('dash-status', '.skill-box', player.dashCdTimer);
+            updateCooldownReadout('skill-status', '.skill-box', player.skillCdTimer);
+            updateCooldownReadout('railgun-status', '.weapon-slot', player.railgunTimer);
 
             if (player.isDashing) {
                 player.dashTimer -= delta;
@@ -1190,17 +1298,22 @@
                 
                 if (player.dashTimer <= 0) {
                     player.isDashing = false; document.getElementById('speed-lines').style.opacity = '0';
+                    document.getElementById('speed-lines').classList.remove('active');
                 }
             } else {
                 if (keys.space) {
                     player.velocity.y += 200 * delta; 
-                    if(Math.random()<0.4) createParticles(camera.position.clone().setY(camera.position.y-player.height), 0x00ffff, 1, 0.5);
+                    player.thrustFxTimer -= delta;
+                    if (player.thrustFxTimer <= 0) {
+                        createParticles(camera.position.clone().setY(camera.position.y-player.height), 0x00ffff, 2, 0.5);
+                        player.thrustFxTimer = 0.075;
+                    }
                 }
                 player.velocity.y -= player.gravity * delta;
                 player.velocity.y = Math.max(-90, Math.min(70, player.velocity.y)); 
 
                 const moveDir = scratch.move.set(Number(keys.d)-Number(keys.a), 0, Number(keys.s)-Number(keys.w)).normalize();
-                moveDir.applyQuaternion(camera.quaternion).setY(0).normalize().multiplyScalar(player.baseSpeed * delta);
+                moveDir.applyAxisAngle(scratch.up.set(0, 1, 0), camera.rotation.y).multiplyScalar(player.baseSpeed * delta);
                 camera.position.add(moveDir); camera.position.y += player.velocity.y * delta;
             }
 
@@ -1217,6 +1330,11 @@
             camera.position.x = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, camera.position.x));
             camera.position.z = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, camera.position.z));
             camera.position.y = Math.min(CONFIG.ceiling, camera.position.y);
+
+            const strafe = Number(keys.d) - Number(keys.a);
+            const targetLean = player.isDashing ? -strafe * 0.1 : -strafe * 0.035;
+            player.cameraLean += (targetLean - player.cameraLean) * Math.min(1, delta * 7);
+            camera.rotation.z = player.cameraLean;
         }
 
         function updateCombat(delta, time) {
@@ -1608,7 +1726,7 @@
 
         function resetGame() {
             player.level = 1; player.kills = 0; player.killsToNext = 5; player.damageMult = 1.0; player.maxHealth = 100; player.health = player.maxHealth;
-            player.baseSpeed = 50; player.dashSpeed = 220; player.dashCdTimer = 0; player.skillCdTimer = 0; player.railgunTimer = 0; score = 0; 
+            player.baseSpeed = 50; player.dashSpeed = 220; player.dashCdTimer = 0; player.skillCdTimer = 0; player.railgunTimer = 0; player.thrustFxTimer = 0; player.cameraLean = 0; score = 0; 
             gameTime = 0; lastFireTime = 0;
             
             const hb = document.getElementById('health-bar'); hb.style.width = '100%'; hb.style.background = 'linear-gradient(90deg, #00ffff, #00ffaa)'; hb.style.boxShadow = '0 0 20px #00ffff';
@@ -1655,7 +1773,8 @@
                 screenShakeTime = 0; document.body.style.transform = 'none';
             }
 
-            const targetFov = player.isDashing ? 110 : 75;
+            const isMoving = keys.w || keys.a || keys.s || keys.d;
+            const targetFov = player.isDashing ? 110 : (keys.space ? 82 : (isMoving ? 78 : 75));
             const fovBlend = 1 - Math.pow(player.isDashing ? 0.7 : 0.8, delta * 60);
             const nextFov = camera.fov + (targetFov - camera.fov) * fovBlend;
             if (Math.abs(nextFov - camera.fov) > 0.01) {
