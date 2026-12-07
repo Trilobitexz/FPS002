@@ -1,32 +1,30 @@
 # FPS002
 
-Three.js 第一人稱射擊遊戲，使用 HTML、CSS 和 JavaScript，部署目標為 Firebase Hosting。
+Three.js 第一人稱射擊遊戲，使用 HTML、CSS 和 JavaScript，透過 GitHub Pages 發布靜態遊戲頁。
 
 ## 專案結構
 
 ```text
 FPS002/
 ├── FPS002.html       # 遊戲本體
-├── index.html        # Hosting 網域根目錄導向遊戲頁
-├── firebase.json     # Firebase Hosting 設定
+├── index.html        # Pages 網域根目錄導向遊戲頁
+├── .github/workflows/pages.yml # 只發布靜態遊戲頁
 ├── api/              # 舊版 PHP 排行榜程式，暫不部署
 └── database/         # 舊版 MySQL 資料表定義，暫不部署
 ```
 
 ## 排行榜狀態
 
-目前先停用排行榜、成績上傳和玩家名單功能。遊戲結束畫面仍會顯示本局分數與等級。`api/` 和 `database/` 保留作為舊版參考，Firebase Hosting 設定會排除 PHP 檔案與資料庫目錄。
+目前先停用排行榜、成績上傳和玩家名單功能。遊戲結束畫面仍會顯示本局分數與等級。`api/` 和 `database/` 保留作為舊版參考；GitHub Actions 只發布 `index.html` 和 `FPS002.html`。
 
 ## 本機預覽
 
 可直接用瀏覽器開啟 `FPS002.html`。遊戲會從 CDN 載入 Three.js r128，因此需要網路連線與支援 WebGL 的瀏覽器。
 
-## Firebase Hosting
+## GitHub Pages
 
-需要一個 Firebase 專案。設定好專案後，從此資料夾執行：
+工作流程只會將 `index.html` 和 `FPS002.html` 發布至 GitHub Pages，不會發布 PHP、資料庫或 GitHub 來源檔。每次推送至 `main` 後會自動部署；第一次使用時，需在 GitHub 專案的 **Settings → Pages → Build and deployment** 將來源設為 **GitHub Actions**。
 
-```sh
-npx -y firebase-tools@latest deploy --only hosting
-```
+網站網址：<https://trilobitexz.github.io/FPS002/>。
 
-Firebase Hosting 只發布遊戲頁，不會執行 PHP，也不會連線舊 MySQL。之後若要恢復排行榜，需另行接上 Firebase Firestore 並設定安全規則。
+GitHub Pages 只託管靜態檔案，不會執行 PHP，也不會連線舊 MySQL。排行榜目前停用；若日後恢復，需另外接上雲端後端與資料庫。
