@@ -33,7 +33,7 @@
             background-size: 100% 2px, 3px 100%;
             z-index: 2;
             pointer-events: none;
-            opacity: 0.4;
+            opacity: 0.26;
         }
 
         #vignette {
@@ -62,7 +62,7 @@
             justify-content: space-between;
             color: #00ffff;
             text-shadow: 0 0 5px #00ffff;
-            padding: 30px;
+            padding: clamp(14px, 2vw, 30px);
             box-sizing: border-box;
             z-index: 5;
         }
@@ -70,13 +70,14 @@
         /* --- TOP LEFT: RADAR & LEVEL --- */
         .top-left-panel {
             display: flex;
-            gap: 25px;
+            gap: clamp(12px, 1.8vw, 25px);
             align-items: flex-start;
         }
 
         #minimap-container {
-            width: 180px;
-            height: 180px;
+            width: clamp(112px, 13vw, 180px);
+            height: clamp(112px, 13vw, 180px);
+            flex: 0 0 auto;
             border: 2px solid #00ffff;
             border-radius: 50%;
             background: rgba(0, 20, 40, 0.6);
@@ -130,7 +131,7 @@
 
         .level-info {
             background: rgba(0, 15, 30, 0.8);
-            padding: 15px 25px;
+            padding: clamp(10px, 1.2vw, 15px) clamp(12px, 1.8vw, 25px);
             border-left: 4px solid #00ffcc;
             border-radius: 0 8px 8px 0;
             color: #00ffcc;
@@ -140,13 +141,13 @@
         }
 
         .level-title {
-            font-size: 28px;
+            font-size: clamp(19px, 2vw, 28px);
             font-weight: bold;
             letter-spacing: 2px;
         }
 
         .exp-text {
-            font-size: 15px;
+            font-size: clamp(10px, 1.1vw, 15px);
             color: #ffffff;
             text-shadow: none;
             margin-top: 8px;
@@ -154,7 +155,7 @@
         }
 
         .stat-boost {
-            font-size: 13px;
+            font-size: clamp(9px, 0.95vw, 13px);
             color: #aaaaaa;
             margin-top: 8px;
             padding-top: 8px;
@@ -187,10 +188,16 @@
             color: #00ffff;
             letter-spacing: 3px;
             font-size: 14px;
+            display: flex;
+            gap: 12px;
+            align-items: baseline;
+            justify-content: flex-end;
         }
 
+        #health-value { color: #ffffff; font-size: 12px; letter-spacing: 1px; text-shadow: none; }
+
         .health-container {
-            width: 400px;
+            width: min(400px, 38vw);
             background: rgba(0, 0, 0, 0.7);
             border: 2px solid #00ffff;
             height: 24px;
@@ -337,17 +344,18 @@
             display: flex;
             justify-content: flex-start;
             align-items: flex-end;
-            gap: 20px;
+            gap: clamp(10px, 1.4vw, 20px);
+            flex-wrap: wrap;
         }
         
         .weapon-slot {
             background: rgba(0, 15, 30, 0.7);
             border: 2px solid #444444;
-            padding: 12px 25px;
+            padding: 11px clamp(12px, 1.5vw, 25px);
             border-radius: 6px;
             color: #666666;
             font-weight: bold;
-            font-size: 20px;
+            font-size: clamp(14px, 1.35vw, 20px);
             transition: all 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
             position: relative;
             overflow: hidden;
@@ -378,8 +386,9 @@
         .skill-box {
             background: rgba(0, 15, 30, 0.7);
             border: 2px solid #00ffff;
-            padding: 12px;
-            width: 160px;
+            padding: 12px 8px;
+            width: clamp(112px, 11vw, 160px);
+            box-sizing: border-box;
             text-align: center;
             border-radius: 6px;
             position: relative;
@@ -512,11 +521,15 @@
             align-items: center;
             z-index: 10;
             backdrop-filter: blur(12px);
+            padding: 16px;
+            box-sizing: border-box;
         }
 
         .panel {
             text-align: center;
-            padding: 60px;
+            width: min(760px, calc(100vw - 32px));
+            box-sizing: border-box;
+            padding: clamp(24px, 4vw, 52px);
             border: 2px solid #00ffff;
             border-radius: 12px;
             background: rgba(0, 40, 50, 0.15);
@@ -535,31 +548,31 @@
         }
 
         h1 {
-            font-size: 48px;
+            font-size: clamp(28px, 4.5vw, 48px);
             margin-bottom: 15px;
             color: #00ffff;
             text-shadow: 0 0 25px #00ffff;
-            letter-spacing: 8px;
+            letter-spacing: clamp(3px, 0.7vw, 8px);
             margin-top: 0;
             text-transform: uppercase;
         }
 
         .hint {
-            font-size: 18px;
+            font-size: clamp(14px, 1.5vw, 18px);
             color: #cccccc;
-            margin-bottom: 35px;
+            margin-bottom: clamp(20px, 3vw, 35px);
             line-height: 1.5;
         }
 
         .controls {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 20px;
+            gap: 12px 20px;
             text-align: left;
-            margin-bottom: 40px;
-            font-size: 16px;
+            margin-bottom: 28px;
+            font-size: clamp(12px, 1.25vw, 16px);
             background: rgba(0,0,0,0.4);
-            padding: 20px;
+            padding: clamp(12px, 2vw, 20px);
             border-radius: 8px;
             border: 1px solid rgba(0,255,255,0.2);
         }
@@ -581,8 +594,8 @@
             background: rgba(0, 255, 255, 0.1);
             color: #00ffff;
             border: 2px solid #00ffff;
-            padding: 18px 60px;
-            font-size: 24px;
+            padding: 15px clamp(28px, 5vw, 60px);
+            font-size: clamp(18px, 2vw, 24px);
             font-weight: bold;
             cursor: pointer;
             transition: all 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
@@ -603,6 +616,74 @@
             cursor: not-allowed;
             transform: none !important;
             box-shadow: none !important;
+        }
+
+        #compass {
+            position: absolute;
+            top: clamp(16px, 2vw, 28px);
+            left: 50%;
+            transform: translateX(-50%);
+            min-width: 138px;
+            padding: 8px 14px;
+            border: 1px solid rgba(0, 255, 255, 0.42);
+            border-radius: 999px;
+            background: rgba(0, 15, 30, 0.78);
+            color: #bffcff;
+            text-align: center;
+            font-size: 12px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 8px rgba(0, 255, 255, 0.65);
+            box-shadow: 0 0 18px rgba(0, 255, 255, 0.12);
+            pointer-events: none;
+        }
+
+        #compass-heading { color: #ffffff; font-weight: bold; }
+
+        @media (max-width: 760px) {
+            #ui-layer { padding: 10px; }
+            .top-left-panel { gap: 8px; }
+            #minimap-container { width: 96px; height: 96px; }
+            .level-info { padding: 8px 9px; max-width: 150px; }
+            .level-title { font-size: 15px; letter-spacing: 1px; }
+            .exp-text { font-size: 9px; letter-spacing: 0; }
+            .stat-boost { display: none; }
+            .stats { font-size: 18px; padding: 7px 10px; margin-bottom: 7px; }
+            .health-title { font-size: 10px; gap: 5px; letter-spacing: 1px; }
+            #health-value { font-size: 9px; }
+            .health-container { width: min(150px, 36vw); height: 15px; }
+            #compass { top: 116px; min-width: 112px; padding: 6px 10px; font-size: 10px; }
+            .bottom-bar { gap: 7px; max-width: calc(100vw - 20px); }
+            .weapon-slot { padding: 8px 10px; font-size: 12px; }
+            .weapon-slot .key-hint { font-size: 10px; }
+            .skill-box { width: 112px; padding: 8px 5px; }
+            .skill-name { font-size: 11px; }
+            .skill-status, .weapon-status { font-size: 9px; }
+            #crosshair { width: 64px; height: 64px; }
+            .controls { grid-template-columns: 1fr; gap: 9px; }
+            .panel { max-height: calc(100vh - 24px); overflow-y: auto; }
+            .hint { margin-bottom: 18px; }
+        }
+
+        @media (max-width: 420px) {
+            #minimap-container { width: 72px; height: 72px; }
+            .top-left-panel { gap: 5px; }
+            .level-info { max-width: 88px; padding: 6px 7px; border-left-width: 3px; }
+            .level-title { font-size: 12px; }
+            .exp-text { font-size: 8px; }
+            .stats { font-size: 15px; }
+            .health-container { width: min(110px, 31vw); }
+            .health-title { font-size: 9px; gap: 3px; }
+            #health-value { font-size: 8px; }
+            #compass { top: 88px; }
+        }
+
+        @media (max-height: 620px) and (min-width: 761px) {
+            .panel { max-height: calc(100vh - 24px); overflow-y: auto; padding: 24px 36px; }
+            .hint { margin-bottom: 16px; }
+            .controls { margin-bottom: 16px; gap: 8px 16px; padding: 12px 16px; }
+            #minimap-container { width: 112px; height: 112px; }
+            .level-info { padding: 9px 14px; }
+            .bottom-bar { gap: 10px; }
         }
         
         canvas {
@@ -627,17 +708,19 @@
     <div id="overlay">
         <div class="panel" id="start-panel">
             <h1>黎明協議 : 終極打擊</h1>
-            <p class="hint">準心對準敵機可取得導引鎖定；紅色追蹤框代表導引彈已鎖定，軌道炮準心轉綠代表光束會命中。粒子、彈體尾跡與超新星脈衝已就緒。</p>
+            <p class="hint">導引彈會鎖定準心附近的敵機；切換軌道炮後，綠色準心表示光束可命中。按 Esc 暫停，點擊按鈕即可返回戰場。</p>
             <div class="controls">
-                <div><span>W A S D</span> 向量移動</div>
-                <div><span>滑鼠左鍵</span> 武裝開火</div>
-                <div><span>Space</span> 垂直推進器</div>
-                <div><span>Shift</span> 空間衝刺 (迴避判定)</div>
-                <div><span>滾輪</span> 切換武裝矩陣</div>
-                <div><span>R</span> 釋放超新星風暴</div>
+                <div><span>W A S D</span> 平面移動</div>
+                <div><span>滑鼠</span> 轉向瞄準</div>
+                <div><span>左鍵</span> 開火</div>
+                <div><span>1 / 2</span> 切換武器（或滾輪）</div>
+                <div><span>Space</span> 垂直推進</div>
+                <div><span>Shift</span> 衝刺並短暫迴避</div>
+                <div><span>R</span> 釋放超新星</div>
+                <div><span>Esc</span> 暫停 / 返回</div>
             </div>
             <div style="display: flex; justify-content: center; gap: 20px;">
-                <button id="start-btn">連線 (Connect)</button>
+                <button id="start-btn">開始出擊</button>
             </div>
         </div>
         
@@ -659,18 +742,20 @@
                     <div class="radar-scan"></div>
                 </div>
                 <div class="level-info">
-                    <div class="level-title">LEVEL <span id="player-level">1</span></div>
-                    <div class="exp-text">HOSTILES ELIMINATED: <span id="player-kills">0</span> / <span id="player-kills-next">5</span></div>
-                    <div class="stat-boost" id="stat-boost-text">OUTPUT +0% | MOBILITY 100%</div>
+                    <div class="level-title">等級 LV <span id="player-level">1</span></div>
+                    <div class="exp-text">擊墜進度：<span id="player-kills">0</span> / <span id="player-kills-next">5</span></div>
+                    <div class="stat-boost" id="stat-boost-text">火力 +0% | 機動 100%</div>
                 </div>
             </div>
             
             <div class="top-right-panel">
-                <div class="stats">SCORE: <span id="score">0</span></div>
-                <div class="health-title">HULL INTEGRITY</div>
+                <div class="stats">分數：<span id="score">0</span></div>
+                <div class="health-title">機體完整度 <span id="health-value">100 / 100</span></div>
                 <div class="health-container"><div id="health-bar"></div></div>
             </div>
         </div>
+
+        <div id="compass" aria-label="目前朝向"><span id="compass-cardinal">N</span> <span id="compass-heading">000°</span></div>
         
         <div id="crosshair-container">
             <div id="crosshair">
@@ -684,23 +769,23 @@
 
         <div class="bottom-bar">
             <div class="weapon-slot active" id="slot-1">
-                <div class="key-hint">[1] 滾輪上</div> 
-                HOMING ORBS
+                <div class="key-hint">[1] / 滾輪</div>
+                導引彈
             </div>
             <div class="weapon-slot" id="slot-2">
-                <div class="key-hint">[2] 滾輪下</div> 
-                HEAVY RAILGUN
+                <div class="key-hint">[2] / 滾輪</div>
+                軌道炮
                 <div class="weapon-status" id="railgun-status">READY</div>
                 <div id="railgun-cd-bar" class="cd-bar-fill" style="background: rgba(0,255,255,0.2);"></div>
             </div>
             
-            <div class="skill-box" style="border-color: #ffea00; margin-left: 30px; box-shadow: 0 0 10px rgba(255, 234, 0, 0.2);">
-                <div class="skill-name" style="color: #ffea00; text-shadow: 0 0 8px #ffea00;">SUPERNOVA (R)</div>
+            <div class="skill-box" style="border-color: #ffea00; margin-left: 14px; box-shadow: 0 0 10px rgba(255, 234, 0, 0.2);">
+                <div class="skill-name" style="color: #ffea00; text-shadow: 0 0 8px #ffea00;">超新星 (R)</div>
                 <div class="skill-status" id="skill-status">READY</div>
                 <div id="skill-cd-bar" class="cd-bar-fill" style="background: rgba(255,234,0,0.3);"></div>
             </div>
             <div class="skill-box">
-                <div class="skill-name">THRUSTER (Shift)</div>
+                <div class="skill-name">衝刺 (Shift)</div>
                 <div class="skill-status" id="dash-status">READY</div>
                 <div id="dash-cd-bar" class="cd-bar-fill" style="background: rgba(0, 255, 255, 0.3);"></div>
             </div>
@@ -724,8 +809,11 @@
         const enemyBulletPools = new Map();
         const AUTO_LOCK = { acquireAngle: 0.2, retainAngle: 0.29, maxRange: 500, retainRange: 540 };
         let minimapContext = null;
+        let lastCompassDisplay = '';
         let animationFrameId = null;
         let gameTime = 0;
+        let enemySpawnTimer = 1.2;
+        let turretSpawnTimer = 4.0;
 
         let screenShakeTime = 0, screenShakeIntensity = 0, hitStopTimer = 0;
         
@@ -735,6 +823,7 @@
             height: 3.0, baseSpeed: 50, gravity: 60, velocity: new THREE.Vector3(),
             health: 100, maxHealth: 100, level: 1, kills: 0, killsToNext: 5, damageMult: 1.0,
             isDashing: false, dashSpeed: 220, dashDuration: 0.15, dashTimer: 0, dashCooldown: 1.0, dashCdTimer: 0, dashDirection: new THREE.Vector3(),
+            moveVelocity: new THREE.Vector3(),
             activeWeapon: 1, railgunCd: 1.8, railgunTimer: 0, skillCooldown: 4.5, skillCdTimer: 0,
             thrustFxTimer: 0, cameraLean: 0
         };
@@ -757,7 +846,8 @@
             bulletEnd: new THREE.Vector3(),
             bulletSegment: new THREE.Vector3(),
             bulletClosest: new THREE.Vector3(),
-            bulletOffset: new THREE.Vector3()
+            bulletOffset: new THREE.Vector3(),
+            movementDelta: new THREE.Vector3()
         };
         
         let keys = { w: false, a: false, s: false, d: false, space: false, shift: false, r: false, 1: false, 2: false };
@@ -845,7 +935,7 @@
             }
             const floorMarkGeometry = new THREE.BufferGeometry();
             floorMarkGeometry.setAttribute('position', new THREE.Float32BufferAttribute(floorMarks, 3));
-            scene.add(new THREE.LineSegments(floorMarkGeometry, new THREE.LineBasicMaterial({ color: 0x176aab, transparent: true, opacity: 0.2 })));
+            scene.add(new THREE.LineSegments(floorMarkGeometry, new THREE.LineBasicMaterial({ color: 0x2498c2, transparent: true, opacity: 0.3 })));
 
             const gridMat = new THREE.LineBasicMaterial({ color: 0x004466, transparent: true, opacity: 0.5 });
             const gridGeo = new THREE.BufferGeometry();
@@ -855,7 +945,7 @@
             scene.add(new THREE.LineSegments(gridGeo, gridMat));
 
             const wallGeo = new THREE.BoxGeometry(CONFIG.arenaSize * 2, CONFIG.ceiling * 2, 4);
-            const wallMat = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.03 });
+            const wallMat = new THREE.MeshBasicMaterial({ color: 0x00ffff, wireframe: true, transparent: true, opacity: 0.055 });
             const w1 = new THREE.Mesh(wallGeo, wallMat); w1.position.set(0, CONFIG.ceiling/2, -CONFIG.arenaSize);
             const w2 = new THREE.Mesh(wallGeo, wallMat); w2.position.set(0, CONFIG.ceiling/2, CONFIG.arenaSize);
             const w3 = new THREE.Mesh(wallGeo, wallMat); w3.position.set(-CONFIG.arenaSize, CONFIG.ceiling/2, 0); w3.rotation.y = Math.PI/2;
@@ -1425,7 +1515,7 @@
         function updateCooldownReadout(elementId, slotSelector, remaining) {
             const readout = document.getElementById(elementId);
             const ready = remaining <= 0;
-            const label = ready ? 'READY' : `${Math.ceil(remaining * 10) / 10}s`;
+            const label = ready ? '就緒' : `${Math.ceil(remaining * 10) / 10} 秒`;
             if (readout.textContent !== label) readout.textContent = label;
             readout.closest(slotSelector).classList.toggle('ready', ready);
         }
@@ -1441,7 +1531,11 @@
             document.addEventListener('pointerlockchange', () => {
                 isGameActive = (document.pointerLockElement === document.body);
                 overlay.style.display = isGameActive ? 'none' : 'flex'; document.getElementById('ui-layer').style.display = isGameActive ? 'flex' : 'none';
-                if(!isGameActive && player.health > 0) { document.getElementById('start-panel').style.display = 'block'; document.getElementById('game-over-panel').style.display = 'none'; }
+                if(!isGameActive && player.health > 0) {
+                    document.getElementById('start-panel').style.display = 'block';
+                    document.getElementById('game-over-panel').style.display = 'none';
+                    document.getElementById('start-btn').textContent = gameTime > 0 ? '返回戰場' : '開始出擊';
+                }
                 for (const key in keys) keys[key] = false;
                 isFiring = false;
                 if (isGameActive) {
@@ -1456,6 +1550,7 @@
                     player.isDashing = false;
                     player.dashTimer = 0;
                     player.velocity.set(0, 0, 0);
+                    player.moveVelocity.set(0, 0, 0);
                     player.cameraLean = 0;
                     camera.rotation.z = 0;
                     document.getElementById('speed-lines').style.opacity = '0';
@@ -1478,6 +1573,7 @@
 
             document.addEventListener('keydown', (e) => {
                 if(!isGameActive) return;
+                if(e.code === 'Space') e.preventDefault();
                 if(e.code === 'KeyW') keys.w = true; if(e.code === 'KeyS') keys.s = true;
                 if(e.code === 'KeyA') keys.a = true; if(e.code === 'KeyD') keys.d = true;
                 if(e.code === 'Space') keys.space = true;
@@ -1530,6 +1626,15 @@
         // ==========================================
         // 主遊戲邏輯迴圈
         // ==========================================
+        function playerTouchesObstacle() {
+            const playerBox = scratch.playerBox.setFromCenterAndSize(camera.position, scratch.playerBoxSize);
+            for (let i = 0; i < obstacles.length; i++) {
+                const box = obstacles[i] && obstacles[i].userData.box;
+                if (box && box.intersectsBox(playerBox)) return true;
+            }
+            return false;
+        }
+
         function updatePlayer(delta) {
             if(player.dashCdTimer > 0) { player.dashCdTimer -= delta; document.getElementById('dash-cd-bar').style.transform = `scaleY(${Math.max(0, player.dashCdTimer/player.dashCooldown)})`; }
             if(player.skillCdTimer > 0) { player.skillCdTimer -= delta; document.getElementById('skill-cd-bar').style.transform = `scaleY(${Math.max(0, player.skillCdTimer/player.skillCooldown)})`; }
@@ -1538,14 +1643,18 @@
             updateCooldownReadout('skill-status', '.skill-box', player.skillCdTimer);
             updateCooldownReadout('railgun-status', '.weapon-slot', player.railgunTimer);
 
+            const movementDelta = scratch.movementDelta;
+            movementDelta.set(0, 0, 0);
+
             if (player.isDashing) {
                 player.dashTimer -= delta;
-                camera.position.addScaledVector(player.dashDirection, player.dashSpeed * delta);
+                movementDelta.copy(player.dashDirection).multiplyScalar(player.dashSpeed * delta);
                 player.velocity.y = 0; 
                 
                 if (player.dashTimer <= 0) {
                     player.isDashing = false; document.getElementById('speed-lines').style.opacity = '0';
                     document.getElementById('speed-lines').classList.remove('active');
+                    player.moveVelocity.copy(player.dashDirection).multiplyScalar(player.baseSpeed * 0.6);
                 }
             } else {
                 if (keys.space) {
@@ -1560,22 +1669,21 @@
                 player.velocity.y = Math.max(-90, Math.min(70, player.velocity.y)); 
 
                 const moveDir = scratch.move.set(Number(keys.d)-Number(keys.a), 0, Number(keys.s)-Number(keys.w)).normalize();
-                moveDir.applyAxisAngle(scratch.up.set(0, 1, 0), camera.rotation.y).multiplyScalar(player.baseSpeed * delta);
-                camera.position.add(moveDir); camera.position.y += player.velocity.y * delta;
+                moveDir.applyAxisAngle(scratch.up.set(0, 1, 0), camera.rotation.y);
+                const acceleration = moveDir.lengthSq() > 0 ? 14 : 18;
+                player.moveVelocity.lerp(moveDir.multiplyScalar(player.baseSpeed), 1 - Math.exp(-acceleration * delta));
+                movementDelta.copy(player.moveVelocity).multiplyScalar(delta);
             }
 
-            const pBox = scratch.playerBox.setFromCenterAndSize(camera.position, scratch.playerBoxSize);
-            for (let i = 0; i < obstacles.length; i++) {
-                const obs = obstacles[i];
-                if (obs && obs.userData && obs.userData.box && obs.userData.box.intersectsBox(pBox)) {
-                    const push = scratch.move.set(camera.position.x - obs.position.x, 0, camera.position.z - obs.position.z).normalize();
-                    camera.position.x += push.x * 3.0; camera.position.z += push.z * 3.0;
-                }
-            }
+            if (!player.isDashing) camera.position.y += player.velocity.y * delta;
+            const startX = camera.position.x;
+            const startZ = camera.position.z;
+            camera.position.x = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, startX + movementDelta.x));
+            if (playerTouchesObstacle()) camera.position.x = startX;
+            camera.position.z = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, startZ + movementDelta.z));
+            if (playerTouchesObstacle()) camera.position.z = startZ;
 
             if (camera.position.y <= player.height) { camera.position.y = player.height; player.velocity.y = 0; }
-            camera.position.x = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, camera.position.x));
-            camera.position.z = Math.max(-CONFIG.arenaSize, Math.min(CONFIG.arenaSize, camera.position.z));
             camera.position.y = Math.min(CONFIG.ceiling, camera.position.y);
 
             const strafe = Number(keys.d) - Number(keys.a);
@@ -1799,7 +1907,15 @@
             }
 
             // ================= 地電砲臺 AI =================
-            if (turrets.length < CONFIG.turretCap && Math.random() < 0.05) spawnTurret();
+            if (turrets.length < CONFIG.turretCap) {
+                turretSpawnTimer -= delta;
+                if (turretSpawnTimer <= 0) {
+                    spawnTurret();
+                    turretSpawnTimer = Math.max(4.2, 7.5 - (player.level - 1) * 0.15) * (0.9 + Math.random() * 0.2);
+                }
+            } else {
+                turretSpawnTimer = 2.5;
+            }
             for (let turretIndex = 0; turretIndex < turrets.length; turretIndex++) {
                 const t = turrets[turretIndex];
                 if(!t || !t.userData || t.userData.health <= 0) continue;
@@ -1873,7 +1989,15 @@
             }
 
             // ================= 無人機 AI =================
-            if (enemies.length < CONFIG.enemyCap && Math.random() < 0.05) spawnEnemy();
+            if (enemies.length < CONFIG.enemyCap) {
+                enemySpawnTimer -= delta;
+                if (enemySpawnTimer <= 0) {
+                    spawnEnemy();
+                    enemySpawnTimer = Math.max(0.75, 1.7 - (player.level - 1) * 0.08) * (0.9 + Math.random() * 0.2);
+                }
+            } else {
+                enemySpawnTimer = 0.5;
+            }
             
             for (let enemyIndex = 0; enemyIndex < enemies.length; enemyIndex++) {
                 const enemy = enemies[enemyIndex];
@@ -1952,8 +2076,8 @@
                 player.damageMult += 0.5; player.maxHealth += 50; player.health = player.maxHealth; player.baseSpeed += 3; player.dashSpeed += 10;
                 
                 document.getElementById('player-level').innerText = player.level;
-                document.getElementById('health-bar').style.width = '100%';
-                document.getElementById('stat-boost-text').innerText = `OUTPUT +${Math.round((player.damageMult-1)*100)}% | MOBILITY ${Math.round((player.baseSpeed/50)*100)}%`;
+                updateHealthUI();
+                document.getElementById('stat-boost-text').innerText = `火力 +${Math.round((player.damageMult-1)*100)}% | 機動 ${Math.round((player.baseSpeed/50)*100)}%`;
 
                 const msg = document.getElementById('levelup-msg');
                 msg.style.opacity = '1'; msg.style.transform = 'translate(-50%, -50%) scale(1.1)';
@@ -1967,11 +2091,21 @@
         function updateMinimap() {
             const ctx = minimapContext;
             ctx.clearRect(0, 0, 180, 180);
-            ctx.fillStyle = '#00ffff'; ctx.beginPath(); ctx.arc(90, 90, 4, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath(); ctx.moveTo(90, 78); ctx.lineTo(84, 98); ctx.lineTo(90, 94); ctx.lineTo(96, 98); ctx.closePath(); ctx.fill();
 
             const scale = 180 / (CONFIG.arenaSize * 2.2);
             const playerDir = camera.getWorldDirection(scratch.playerForward);
             const playerRot = Math.atan2(playerDir.x, playerDir.z);
+            const heading = (Math.atan2(playerDir.x, -playerDir.z) * 180 / Math.PI + 360) % 360;
+            const roundedHeading = Math.round(heading) % 360;
+            const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8];
+            const compassDisplay = `${cardinal}|${String(roundedHeading).padStart(3, '0')}°`;
+            if (compassDisplay !== lastCompassDisplay) {
+                document.getElementById('compass-cardinal').textContent = cardinal;
+                document.getElementById('compass-heading').textContent = `${String(roundedHeading).padStart(3, '0')}°`;
+                lastCompassDisplay = compassDisplay;
+            }
 
             const drawBlip = (obj, color, size = 3) => {
                 if(!obj || obj.userData.health <= 0) return;
@@ -1985,12 +2119,17 @@
             turrets.forEach(t => drawBlip(t, '#ff0000', 4));
         }
 
-        function takeDamage(amount) {
-            player.health -= amount;
+        function updateHealthUI() {
             const hpPercent = Math.max(0, (player.health / player.maxHealth) * 100);
             const hb = document.getElementById('health-bar'); hb.style.width = hpPercent + '%';
+            document.getElementById('health-value').textContent = `${Math.max(0, Math.ceil(player.health))} / ${player.maxHealth}`;
             if (hpPercent < 30) { hb.style.background = 'linear-gradient(90deg, #ff0000, #ff0055)'; hb.style.boxShadow = '0 0 20px #ff0000'; } 
             else { hb.style.background = 'linear-gradient(90deg, #00ffff, #00ffaa)'; hb.style.boxShadow = '0 0 20px #00ffff'; }
+        }
+
+        function takeDamage(amount) {
+            player.health -= amount;
+            updateHealthUI();
             
             const overlay = document.getElementById('damage-overlay');
             overlay.style.opacity = '1'; setTimeout(() => overlay.style.opacity = '0', 150);
@@ -2009,11 +2148,13 @@
         function resetGame() {
             player.level = 1; player.kills = 0; player.killsToNext = 5; player.damageMult = 1.0; player.maxHealth = 100; player.health = player.maxHealth;
             player.baseSpeed = 50; player.dashSpeed = 220; player.dashCdTimer = 0; player.skillCdTimer = 0; player.railgunTimer = 0; player.thrustFxTimer = 0; player.cameraLean = 0; score = 0; 
-            gameTime = 0; lastFireTime = 0;
+            player.isDashing = false; player.dashTimer = 0; player.velocity.set(0, 0, 0); player.moveVelocity.set(0, 0, 0);
+            gameTime = 0; lastFireTime = 0; enemySpawnTimer = 1.2; turretSpawnTimer = 4.0;
+            lastCompassDisplay = '';
             
-            const hb = document.getElementById('health-bar'); hb.style.width = '100%'; hb.style.background = 'linear-gradient(90deg, #00ffff, #00ffaa)'; hb.style.boxShadow = '0 0 20px #00ffff';
+            updateHealthUI();
             document.getElementById('player-level').innerText = player.level; document.getElementById('player-kills').innerText = player.kills;
-            document.getElementById('player-kills-next').innerText = player.killsToNext; document.getElementById('stat-boost-text').innerText = `OUTPUT +0% | MOBILITY 100%`;
+            document.getElementById('player-kills-next').innerText = player.killsToNext; document.getElementById('stat-boost-text').innerText = `火力 +0% | 機動 100%`;
             document.getElementById('score').innerText = score;
             
             enemies.forEach(removeAndDispose); enemies = [];
@@ -2055,7 +2196,7 @@
                 screenShakeTime = 0; document.body.style.transform = 'none';
             }
 
-            const isMoving = keys.w || keys.a || keys.s || keys.d;
+            const isMoving = player.moveVelocity.lengthSq() > 100;
             const targetFov = player.isDashing ? 110 : (keys.space ? 82 : (isMoving ? 78 : 75));
             const fovBlend = 1 - Math.pow(player.isDashing ? 0.7 : 0.8, delta * 60);
             const nextFov = camera.fov + (targetFov - camera.fov) * fovBlend;
