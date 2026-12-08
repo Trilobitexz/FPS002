@@ -718,6 +718,10 @@
         const PARTICLE_LIMIT = 640;
         const PARTICLE_POOL_LIMIT_PER_COLOR = 180;
         const particlePools = new Map();
+        const ENEMY_BULLET_LIMIT = 96;
+        const ENEMY_BULLET_POOL_LIMIT = 48;
+        const ENEMY_BULLET_LIFETIME = 3.0;
+        const enemyBulletPools = new Map();
         const AUTO_LOCK = { acquireAngle: 0.2, retainAngle: 0.29, maxRange: 500, retainRange: 540 };
         let minimapContext = null;
         let animationFrameId = null;
@@ -746,7 +750,14 @@
             up: new THREE.Vector3(),
             right: new THREE.Vector3(),
             wobble: new THREE.Vector3(),
-            playerForward: new THREE.Vector3()
+            playerForward: new THREE.Vector3(),
+            bulletRay: new THREE.Ray(),
+            bulletBounds: new THREE.Box3(),
+            bulletHitPoint: new THREE.Vector3(),
+            bulletEnd: new THREE.Vector3(),
+            bulletSegment: new THREE.Vector3(),
+            bulletClosest: new THREE.Vector3(),
+            bulletOffset: new THREE.Vector3()
         };
         
         let keys = { w: false, a: false, s: false, d: false, space: false, shift: false, r: false, 1: false, 2: false };
@@ -1187,7 +1198,7 @@
             triggerScreenShake(50, 0.3);
         }
 
-        function createEnemyBullet(origin, dir, speed, damage, size) {
+        function createEnemyBulletRecord(size) {
             const group = new THREE.Group();
             const sizeKey = String(size);
             group.add(new THREE.Mesh(
@@ -1202,11 +1213,69 @@
                 getSharedRenderAsset('enemy-bullet-trail-geometry', () => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -14), new THREE.Vector3(0, 0, -2)])),
                 getSharedRenderAsset('enemy-bullet-trail-material', () => new THREE.LineBasicMaterial({ color: 0xff174f, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending }))
             ));
-            
-            group.position.copy(origin).add(dir.clone().multiplyScalar(6));
-            group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-            scene.add(group);
-            bullets.push({ mesh: group, dir: dir, speed: speed, life: 3.0, damage: damage });
+            group.visible = false;
+            return { mesh: group, dir: new THREE.Vector3(), speed: 0, life: 0, damage: 0, hitRadius: 0.5, poolKey: sizeKey };
+        }
+
+        function createEnemyBullet(origin, direction, speed, damage, size) {
+            if (bullets.length >= ENEMY_BULLET_LIMIT) return false;
+
+            const poolKey = String(size);
+            if (!enemyBulletPools.has(poolKey)) enemyBulletPools.set(poolKey, []);
+            const pool = enemyBulletPools.get(poolKey);
+            const bullet = pool.pop() || createEnemyBulletRecord(size);
+            bullet.dir.copy(direction).normalize();
+            bullet.speed = speed;
+            bullet.life = ENEMY_BULLET_LIFETIME;
+            bullet.damage = damage;
+            bullet.hitRadius = 0.5 + size * 0.5;
+            bullet.mesh.scale.set(1, 1, 1);
+            bullet.mesh.position.copy(origin).addScaledVector(bullet.dir, 6);
+            bullet.mesh.quaternion.setFromUnitVectors(scratch.up.set(0, 0, 1), bullet.dir);
+            bullet.mesh.visible = true;
+            scene.add(bullet.mesh);
+            bullets.push(bullet);
+            return true;
+        }
+
+        function releaseEnemyBullet(bullet) {
+            if (bullet.mesh.parent) bullet.mesh.parent.remove(bullet.mesh);
+            bullet.mesh.visible = false;
+            bullet.mesh.scale.set(1, 1, 1);
+            bullet.life = 0;
+            const pool = enemyBulletPools.get(bullet.poolKey);
+            if (pool && pool.length < ENEMY_BULLET_POOL_LIMIT) pool.push(bullet);
+            else removeAndDispose(bullet.mesh);
+        }
+
+        function enemyBulletHitsObstacle(start, end, direction, distance, radius) {
+            const ray = scratch.bulletRay;
+            ray.origin.copy(start);
+            ray.direction.copy(direction);
+            const bounds = scratch.bulletBounds;
+            const hitPoint = scratch.bulletHitPoint;
+            const distanceSq = distance * distance;
+
+            for (let i = 0; i < obstacles.length; i++) {
+                const obstacleBox = obstacles[i] && obstacles[i].userData.box;
+                if (!obstacleBox) continue;
+                bounds.copy(obstacleBox).expandByScalar(radius);
+                if (bounds.containsPoint(start) || bounds.containsPoint(end)) return true;
+                if (ray.intersectBox(bounds, hitPoint) && hitPoint.distanceToSquared(start) <= distanceSq) return true;
+            }
+            return false;
+        }
+
+        function enemyBulletHitsPlayer(start, direction, distance, radius) {
+            const segment = scratch.bulletSegment.copy(direction).multiplyScalar(distance);
+            const segmentLengthSq = segment.lengthSq();
+            let amount = 0;
+            if (segmentLengthSq > 1e-8) {
+                const projection = scratch.bulletOffset.subVectors(camera.position, start).dot(segment) / segmentLengthSq;
+                amount = Math.max(0, Math.min(1, projection));
+            }
+            const closest = scratch.bulletClosest.copy(start).addScaledVector(segment, amount);
+            return closest.distanceToSquared(camera.position) <= (3.5 + radius) * (3.5 + radius);
         }
 
         function disposeObject3D(object) {
@@ -1668,20 +1737,28 @@
             // --- 敵方子彈更新 ---
             for (let i = bullets.length - 1; i >= 0; i--) {
                 const b = bullets[i]; b.life -= delta;
-                if(b.life < 0.3) b.mesh.scale.multiplyScalar(0.8); 
-                
-                b.mesh.position.addScaledVector(b.dir, b.speed * delta);
-                
-                let hit = false;
-                for(let k=0; k<obstacles.length; k++){ if(obstacles[k] && obstacles[k].userData.box && obstacles[k].userData.box.containsPoint(b.mesh.position)) { hit = true; break; } }
-                
-                if (!hit && !player.isDashing && b.mesh.position.distanceTo(camera.position) < 3.5) {
-                    hit = true; takeDamage(b.damage);
-                    createProjectileImpact(camera.position.clone().add(b.dir), 0xff003c, 1.5, b.dir);
+                const start = b.mesh.position;
+                const travelDistance = b.speed * delta;
+                const end = scratch.bulletEnd.copy(start).addScaledVector(b.dir, travelDistance);
+                const hitObstacle = enemyBulletHitsObstacle(start, end, b.dir, travelDistance, b.hitRadius);
+                let hit = hitObstacle;
+
+                if (!hit && !player.isDashing && enemyBulletHitsPlayer(start, b.dir, travelDistance, b.hitRadius)) {
+                    const impactPosition = scratch.bulletClosest.clone();
+                    hit = true;
+                    b.mesh.position.copy(end);
+                    takeDamage(b.damage);
+                    createProjectileImpact(impactPosition, 0xff003c, 1.5, b.dir);
                     triggerScreenShake(30, 0.2);
                 }
-                
-                if (hit || b.life <= 0) { removeAndDispose(b.mesh); bullets.splice(i, 1); }
+
+                b.mesh.position.copy(end);
+                if (b.life < 0.3) b.mesh.scale.setScalar(Math.max(0.3, b.life / 0.3));
+
+                if (hit || b.life <= 0) {
+                    releaseEnemyBullet(b);
+                    bullets.splice(i, 1);
+                }
             }
 
             // --- 粒子與爆炸更新 ---
@@ -1941,7 +2018,7 @@
             
             enemies.forEach(removeAndDispose); enemies = [];
             turrets.forEach(removeAndDispose); turrets = [];
-            bullets.forEach(b => removeAndDispose(b.mesh)); bullets = [];
+            bullets.forEach(releaseEnemyBullet); bullets = [];
             particles.forEach(releaseParticle); particles = [];
             explosions.forEach(ex => removeAndDispose(ex.mesh)); explosions = [];
             missiles.forEach(m => removeAndDispose(m.mesh)); missiles = [];
