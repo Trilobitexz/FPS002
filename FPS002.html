@@ -823,6 +823,7 @@
             height: 3.0, baseSpeed: 50, gravity: 60, velocity: new THREE.Vector3(),
             health: 100, maxHealth: 100, level: 1, kills: 0, killsToNext: 5, damageMult: 1.0,
             isDashing: false, dashSpeed: 220, dashDuration: 0.15, dashTimer: 0, dashCooldown: 1.0, dashCdTimer: 0, dashDirection: new THREE.Vector3(),
+            dashFxTimer: 0,
             moveVelocity: new THREE.Vector3(),
             activeWeapon: 1, railgunCd: 1.8, railgunTimer: 0, skillCooldown: 4.5, skillCdTimer: 0,
             thrustFxTimer: 0, cameraLean: 0
@@ -847,7 +848,8 @@
             bulletSegment: new THREE.Vector3(),
             bulletClosest: new THREE.Vector3(),
             bulletOffset: new THREE.Vector3(),
-            movementDelta: new THREE.Vector3()
+            movementDelta: new THREE.Vector3(),
+            particleOrigin: new THREE.Vector3()
         };
         
         let keys = { w: false, a: false, s: false, d: false, space: false, shift: false, r: false, 1: false, 2: false };
@@ -1263,6 +1265,7 @@
 
         function useSupernova() {
             triggerSkillFlash();
+            createParticles(camera.position, 0xffea00, 88, 0.42, { type: 'nova' });
             createExplosion(camera.position, 0xffea00, 5);
             const allTargets = [...enemies, ...turrets];
             for(let i=0; i<80; i++) {
@@ -1397,11 +1400,12 @@
         // ==========================================
         // 視覺回饋與特效系統 (Visual FX)
         // ==========================================
-        function createParticles(position, color, count = 10, scale = 1) {
+        function createParticles(position, color, count = 10, scale = 1, effect = null) {
             const available = Math.max(0, PARTICLE_LIMIT - particles.length);
             const emitCount = Math.min(Math.floor(count), available);
             if (emitCount <= 0) return;
 
+            const effectType = effect && effect.type ? effect.type : 'burst';
             const colorKey = (Number(color) >>> 0).toString(16);
             const poolKey = `burst-${colorKey}`;
             if (!particlePools.has(poolKey)) particlePools.set(poolKey, []);
@@ -1412,16 +1416,45 @@
             for(let i=0; i<emitCount; i++) {
                 const mesh = pool.pop() || new THREE.Mesh(geometry, material);
                 const velocity = mesh.userData.burstVelocity || (mesh.userData.burstVelocity = new THREE.Vector3());
-                velocity.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize();
+                let life, gravity, drag, stretch;
+                if (effectType === 'dash') {
+                    velocity.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5);
+                    if (effect.direction) velocity.addScaledVector(effect.direction, -1.35);
+                    velocity.normalize().multiplyScalar(45 + Math.random() * 35);
+                    life = 0.18 + Math.random() * 0.15;
+                    gravity = 1;
+                    drag = 1.6;
+                    stretch = 2.5 + Math.random() * 1.5;
+                } else if (effectType === 'thrust') {
+                    velocity.set((Math.random()-0.5) * 0.55, -1, (Math.random()-0.5) * 0.55).normalize();
+                    velocity.multiplyScalar(18 + Math.random() * 12);
+                    life = 0.3 + Math.random() * 0.24;
+                    gravity = 0;
+                    drag = 1.1;
+                    stretch = 2.8 + Math.random() * 1.2;
+                } else if (effectType === 'nova') {
+                    velocity.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize();
+                    velocity.multiplyScalar(55 + Math.random() * 80);
+                    life = 0.52 + Math.random() * 0.3;
+                    gravity = 1.5;
+                    drag = 0.2;
+                    stretch = 1.6 + Math.random() * 2.2;
+                } else {
+                    velocity.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5).normalize();
+                    velocity.multiplyScalar(20 + Math.random() * 40);
+                    life = 0.2 + Math.random() * 0.3;
+                    gravity = 30;
+                    drag = 0;
+                    stretch = 1.2 + Math.random() * 0.8;
+                }
+                const baseScale = scale * (0.7 + Math.random() * 0.6);
                 mesh.position.copy(position);
                 mesh.quaternion.setFromUnitVectors(scratch.forward.set(0, 0, 1), velocity);
-                mesh.scale.setScalar(scale);
+                mesh.scale.set(baseScale, baseScale, baseScale * stretch);
                 mesh.visible = true;
-                velocity.multiplyScalar(20 + Math.random()*40);
                 scene.add(mesh);
 
-                const life = 0.2 + Math.random()*0.3;
-                particles.push({ mesh, vel: velocity, life, maxLife: life, baseScale: scale, poolKey });
+                particles.push({ mesh, vel: velocity, life, maxLife: life, baseScale, gravity, drag, stretch, poolKey });
             }
         }
 
@@ -1549,6 +1582,7 @@
                     }
                     player.isDashing = false;
                     player.dashTimer = 0;
+                    player.dashFxTimer = 0;
                     player.velocity.set(0, 0, 0);
                     player.moveVelocity.set(0, 0, 0);
                     player.cameraLean = 0;
@@ -1604,6 +1638,7 @@
 
         function startDash() {
             player.isDashing = true; player.dashTimer = player.dashDuration; player.dashCdTimer = player.dashCooldown;
+            player.dashFxTimer = 0;
             let forward = Number(keys.w) - Number(keys.s), right = Number(keys.d) - Number(keys.a);
             if(forward===0 && right===0) forward = 1;
             player.dashDirection.set(right, 0, -forward).normalize().applyAxisAngle(scratch.up.set(0, 1, 0), camera.rotation.y);
@@ -1648,8 +1683,15 @@
 
             if (player.isDashing) {
                 player.dashTimer -= delta;
+                player.dashFxTimer -= delta;
                 movementDelta.copy(player.dashDirection).multiplyScalar(player.dashSpeed * delta);
                 player.velocity.y = 0; 
+                if (player.dashFxTimer <= 0) {
+                    const trailPosition = scratch.particleOrigin.copy(camera.position).addScaledVector(player.dashDirection, -4);
+                    trailPosition.y -= 0.7;
+                    createParticles(trailPosition, 0x66f5ff, 4, 0.45, { type: 'dash', direction: player.dashDirection });
+                    player.dashFxTimer = 0.035;
+                }
                 
                 if (player.dashTimer <= 0) {
                     player.isDashing = false; document.getElementById('speed-lines').style.opacity = '0';
@@ -1657,12 +1699,14 @@
                     player.moveVelocity.copy(player.dashDirection).multiplyScalar(player.baseSpeed * 0.6);
                 }
             } else {
-                if (keys.space) {
+                if (keys.space && camera.position.y < CONFIG.ceiling - 1) {
                     player.velocity.y += 200 * delta; 
                     player.thrustFxTimer -= delta;
                     if (player.thrustFxTimer <= 0) {
-                        createParticles(camera.position.clone().setY(camera.position.y-player.height), 0x00ffff, 2, 0.5);
-                        player.thrustFxTimer = 0.075;
+                        const plumePosition = scratch.particleOrigin.copy(camera.position);
+                        plumePosition.y = Math.max(0.6, camera.position.y - player.height + 1.2);
+                        createParticles(plumePosition, 0x00ffff, 2, 0.32, { type: 'thrust' });
+                        player.thrustFxTimer = 0.055;
                     }
                 }
                 player.velocity.y -= player.gravity * delta;
@@ -1872,12 +1916,14 @@
             // --- 粒子與爆炸更新 ---
             for (let i = particles.length - 1; i >= 0; i--) {
                 const p = particles[i]; p.life -= delta; 
-                p.vel.y -= 30 * delta; 
+                p.vel.y -= p.gravity * delta;
+                if (p.drag > 0) p.vel.multiplyScalar(Math.exp(-p.drag * delta));
                 p.mesh.position.addScaledVector(p.vel, delta);
-                p.mesh.scale.setScalar(p.baseScale * Math.max(0.08, p.life / p.maxLife));
+                const lifeScale = p.baseScale * Math.max(0.08, p.life / p.maxLife);
+                p.mesh.scale.set(lifeScale, lifeScale, lifeScale * p.stretch);
                 if (p.vel.lengthSq() > 0.1) {
                     scratch.targetDirection.copy(p.vel).normalize();
-                    p.mesh.quaternion.setFromUnitVectors(scratch.up.set(0, 1, 0), scratch.targetDirection);
+                    p.mesh.quaternion.setFromUnitVectors(scratch.forward.set(0, 0, 1), scratch.targetDirection);
                 }
                 if (p.life <= 0) { releaseParticle(p); particles.splice(i, 1); }
             }
@@ -2148,7 +2194,7 @@
         function resetGame() {
             player.level = 1; player.kills = 0; player.killsToNext = 5; player.damageMult = 1.0; player.maxHealth = 100; player.health = player.maxHealth;
             player.baseSpeed = 50; player.dashSpeed = 220; player.dashCdTimer = 0; player.skillCdTimer = 0; player.railgunTimer = 0; player.thrustFxTimer = 0; player.cameraLean = 0; score = 0; 
-            player.isDashing = false; player.dashTimer = 0; player.velocity.set(0, 0, 0); player.moveVelocity.set(0, 0, 0);
+            player.isDashing = false; player.dashTimer = 0; player.dashFxTimer = 0; player.velocity.set(0, 0, 0); player.moveVelocity.set(0, 0, 0);
             gameTime = 0; lastFireTime = 0; enemySpawnTimer = 1.2; turretSpawnTimer = 4.0;
             lastCompassDisplay = '';
             
