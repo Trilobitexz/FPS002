@@ -131,6 +131,11 @@ function getSharedRenderAsset(key, createAsset) {
     return sharedRenderAssets.get(key);
 }
 
+function prepareInstancedMesh(mesh) {
+    if (typeof mesh.computeBoundingSphere === 'function') mesh.computeBoundingSphere();
+    else mesh.frustumCulled = false;
+}
+
 function createMissileRecord(kind) {
     if (kind === 'orb') {
         const weapon = WEAPONS[1];
@@ -693,7 +698,7 @@ function buildEnvironment() {
         const buildingMesh = new THREE.InstancedMesh(buildingUnitGeometry, buildingMat, buildingTransforms.length);
         buildingTransforms.forEach((matrix, index) => buildingMesh.setMatrixAt(index, matrix));
         buildingMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-        buildingMesh.computeBoundingSphere();
+        prepareInstancedMesh(buildingMesh);
         scene.add(buildingMesh);
 
         const unitEdges = new THREE.EdgesGeometry(buildingUnitGeometry);
@@ -719,7 +724,7 @@ function buildEnvironment() {
             const windowMesh = new THREE.InstancedMesh(windowGeo, windowMats[materialIndex], transforms.length);
             transforms.forEach((matrix, index) => windowMesh.setMatrixAt(index, matrix));
             windowMesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-            windowMesh.computeBoundingSphere();
+            prepareInstancedMesh(windowMesh);
             scene.add(windowMesh);
         });
     }
