@@ -121,6 +121,10 @@ const GAME_DATA = window.FPS002_DATA;
 
 const sharedRenderAssets = new Map();
 const sharedRenderResources = new Set();
+const NOVA_TRAIL_HISTORY_LENGTH = 16;
+const NOVA_TRAIL_SUBDIVISIONS = 2;
+const NOVA_TRAIL_VERTEX_COUNT = (NOVA_TRAIL_HISTORY_LENGTH - 1) * NOVA_TRAIL_SUBDIVISIONS + 1;
+const NOVA_TRAIL_SAMPLE_INTERVAL = 0.035;
 
 function getSharedRenderAsset(key, createAsset) {
     if (!sharedRenderAssets.has(key)) {
@@ -134,6 +138,128 @@ function getSharedRenderAsset(key, createAsset) {
 function prepareInstancedMesh(mesh) {
     if (typeof mesh.computeBoundingSphere === 'function') mesh.computeBoundingSphere();
     else mesh.frustumCulled = false;
+}
+
+function createNovaMissileRecord() {
+    const shapeBuilders = [
+        () => new THREE.TetrahedronGeometry(1.2, 0),
+        () => new THREE.OctahedronGeometry(1.15, 0),
+        () => new THREE.DodecahedronGeometry(1.12, 0),
+        () => new THREE.IcosahedronGeometry(1.15, 0),
+        () => new THREE.BoxGeometry(1.55, 1.55, 1.55)
+    ];
+    const palettes = [
+        { name: 'amber', shell: 0xff9f1c, core: 0xfff2a6, trail: 0xff5d16 },
+        { name: 'cyan', shell: 0x00d9ff, core: 0xd4ffff, trail: 0x426bff },
+        { name: 'magenta', shell: 0xff3cc7, core: 0xffddf8, trail: 0x8d35ff },
+        { name: 'lime', shell: 0x8dff35, core: 0xf2ffd6, trail: 0x00e5c3 }
+    ];
+    const shapeIndex = Math.floor(Math.random() * shapeBuilders.length);
+    const palette = palettes[Math.floor(Math.random() * palettes.length)];
+    const geometry = getSharedRenderAsset(`nova-polyhedron-${shapeIndex}`, shapeBuilders[shapeIndex]);
+    const shardGeometry = getSharedRenderAsset('nova-shard-geometry', () => new THREE.TetrahedronGeometry(0.32, 0));
+    const outlineMaterial = getSharedRenderAsset(`nova-outline-material-${palette.name}`, () => new THREE.MeshBasicMaterial({ color: palette.shell, wireframe: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const coreMaterial = getSharedRenderAsset(`nova-core-material-${palette.name}`, () => new THREE.MeshBasicMaterial({ color: palette.core, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const shardMaterial = getSharedRenderAsset(`nova-shard-material-${palette.name}`, () => new THREE.MeshBasicMaterial({ color: palette.trail, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const haloMaterial = getSharedRenderAsset(`nova-halo-material-${palette.name}`, () => new THREE.MeshBasicMaterial({ color: palette.shell, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const trailGlowMaterial = getSharedRenderAsset(`nova-trail-glow-${palette.name}`, () => new THREE.LineBasicMaterial({ color: palette.trail, transparent: true, opacity: 0.46, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const trailCoreMaterial = getSharedRenderAsset(`nova-trail-core-${palette.name}`, () => new THREE.LineBasicMaterial({ color: palette.core, transparent: true, opacity: 0.94, blending: THREE.AdditiveBlending, depthWrite: false }));
+
+    const mesh = new THREE.Group();
+    const outline = new THREE.Mesh(geometry, outlineMaterial);
+    const core = new THREE.Mesh(geometry, coreMaterial);
+    core.scale.setScalar(0.48);
+    const halo = new THREE.Mesh(
+        getSharedRenderAsset('nova-halo-geometry', () => new THREE.TorusGeometry(1.45, 0.055, 5, 18)),
+        haloMaterial
+    );
+    halo.rotation.x = Math.PI / 2;
+    const shards = [new THREE.Mesh(shardGeometry, shardMaterial), new THREE.Mesh(shardGeometry, coreMaterial)];
+    shards.forEach((shard, index) => {
+        shard.scale.setScalar(index === 0 ? 1 : 0.78);
+        mesh.add(shard);
+    });
+    mesh.add(outline, core, halo);
+
+    const trailGeometry = new THREE.BufferGeometry();
+    trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NOVA_TRAIL_VERTEX_COUNT * 3), 3));
+    trailGeometry.setDrawRange(0, NOVA_TRAIL_VERTEX_COUNT);
+    const trailGlow = new THREE.Line(trailGeometry, trailGlowMaterial);
+    const trailCore = new THREE.Line(trailGeometry, trailCoreMaterial);
+    trailGlow.frustumCulled = false;
+    trailCore.frustumCulled = false;
+
+    return {
+        kind: 'nova', mesh, halo, core, outline, shards, trailGeometry, trailGlow, trailCore,
+        trailPoints: Array.from({ length: NOVA_TRAIL_HISTORY_LENGTH }, () => new THREE.Vector3()),
+        dir: new THREE.Vector3(), target: null, reacquireTimer: 0,
+        color: palette.shell, spinRate: 4 + Math.random() * 5,
+        trailSampleTimer: 0, trailSampleInterval: NOVA_TRAIL_SAMPLE_INTERVAL
+    };
+}
+
+function updateNovaTrailGeometry(missile) {
+    const points = missile.trailPoints;
+    const attribute = missile.trailGeometry.getAttribute('position');
+    let vertexIndex = 0;
+    const interpolate = (a, b, c, d, t) => 0.5 * (
+        2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t
+    );
+
+    for (let segment = 0; segment < points.length - 1; segment++) {
+        const p0 = points[Math.max(0, segment - 1)];
+        const p1 = points[segment];
+        const p2 = points[segment + 1];
+        const p3 = points[Math.min(points.length - 1, segment + 2)];
+        for (let step = 0; step < NOVA_TRAIL_SUBDIVISIONS; step++) {
+            const t = step / NOVA_TRAIL_SUBDIVISIONS;
+            attribute.setXYZ(
+                vertexIndex++,
+                interpolate(p0.x, p1.x, p2.x, p3.x, t),
+                interpolate(p0.y, p1.y, p2.y, p3.y, t),
+                interpolate(p0.z, p1.z, p2.z, p3.z, t)
+            );
+        }
+    }
+    const tail = points[points.length - 1];
+    attribute.setXYZ(vertexIndex, tail.x, tail.y, tail.z);
+    attribute.needsUpdate = true;
+}
+
+function resetNovaTrail(missile) {
+    missile.trailSampleTimer = 0;
+    missile.trailPoints.forEach(point => point.copy(missile.mesh.position));
+    updateNovaTrailGeometry(missile);
+}
+
+function updateNovaVisuals(missile, delta) {
+    missile.core.rotation.x += delta * missile.spinRate;
+    missile.core.rotation.y += delta * missile.spinRate * 1.23;
+    missile.outline.rotation.z -= delta * missile.spinRate * 0.62;
+    missile.halo.rotation.z += delta * missile.spinRate * 0.8;
+    missile.shards.forEach((shard, index) => {
+        const phase = missile.timeOffset * (index ? -3.8 : 3.1) + index * 2.4;
+        const radius = index ? 1.48 : 1.18;
+        shard.position.set(Math.cos(phase) * radius, Math.sin(phase * 0.76) * radius, Math.sin(phase) * radius);
+        shard.rotation.x += delta * missile.spinRate * (index ? -1.4 : 1.1);
+        shard.rotation.y -= delta * missile.spinRate * (index ? 1.2 : 0.9);
+    });
+    missile.trailSampleTimer += delta;
+    const sampleCount = Math.floor(missile.trailSampleTimer / missile.trailSampleInterval);
+    if (sampleCount > 0) {
+        if (sampleCount >= missile.trailPoints.length) {
+            missile.trailPoints.forEach(point => point.copy(missile.mesh.position));
+        } else {
+            for (let sample = 0; sample < sampleCount; sample++) {
+                for (let index = missile.trailPoints.length - 1; index > 0; index--) {
+                    missile.trailPoints[index].copy(missile.trailPoints[index - 1]);
+                }
+            }
+        }
+        missile.trailSampleTimer %= missile.trailSampleInterval;
+        missile.trailPoints[0].copy(missile.mesh.position);
+    }
+    updateNovaTrailGeometry(missile);
 }
 
 function createMissileRecord(kind) {
@@ -160,15 +286,7 @@ function createMissileRecord(kind) {
         return { kind, mesh: group, halo, dir: new THREE.Vector3(), target: null, reacquireTimer: 0 };
     }
 
-    const mesh = new THREE.Mesh(
-        getSharedRenderAsset('nova-bolt-geometry', () => new THREE.CylinderGeometry(0.3, 0.3, 2.5, 6).rotateX(Math.PI / 2)),
-        getSharedRenderAsset('nova-bolt-material', () => new THREE.MeshBasicMaterial({ color: 0xffea00, blending: THREE.AdditiveBlending }))
-    );
-    mesh.add(new THREE.Line(
-        getSharedRenderAsset('nova-trail-geometry', () => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -14), new THREE.Vector3(0, 0, -2)])),
-        getSharedRenderAsset('nova-trail-material', () => new THREE.LineBasicMaterial({ color: 0xfff7a1, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending }))
-    ));
-    return { kind, mesh, dir: new THREE.Vector3(), target: null, reacquireTimer: 0 };
+    return createNovaMissileRecord();
 }
 
 function acquireMissile(kind) {
@@ -177,6 +295,8 @@ function acquireMissile(kind) {
     const missile = pool.pop() || createMissileRecord(kind);
     missile.mesh.visible = true;
     missile.mesh.scale.set(1, 1, 1);
+    if (missile.trailGlow) { missile.trailGlow.visible = true; scene.add(missile.trailGlow); }
+    if (missile.trailCore) { missile.trailCore.visible = true; scene.add(missile.trailCore); }
     if (missile.halo) missile.halo.rotation.set(0, 0, 0);
     missile.target = null;
     missile.reacquireTimer = 0;
@@ -187,13 +307,18 @@ function acquireMissile(kind) {
 
 function releaseMissile(missile) {
     if (missile.mesh.parent) missile.mesh.parent.remove(missile.mesh);
+    if (missile.trailGlow && missile.trailGlow.parent) missile.trailGlow.parent.remove(missile.trailGlow);
+    if (missile.trailCore && missile.trailCore.parent) missile.trailCore.parent.remove(missile.trailCore);
     missile.mesh.visible = false;
     missile.mesh.scale.set(1, 1, 1);
     missile.target = null;
     missile.life = 0;
     const pool = missilePools.get(missile.kind);
     if (pool && pool.length < MISSILE_POOL_LIMIT) pool.push(missile);
-    else removeAndDispose(missile.mesh);
+    else {
+        removeAndDispose(missile.mesh);
+        if (missile.trailGeometry) missile.trailGeometry.dispose();
+    }
 }
 
 const DRONE_TYPES = {
@@ -1215,6 +1340,8 @@ function useSupernova() {
         missile.dir.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
         missile.mesh.position.copy(camera.position);
         missile.mesh.quaternion.setFromUnitVectors(scratch.up.set(0, 0, 1), missile.dir);
+        missile.mesh.scale.setScalar(0.82 + Math.random() * 0.42);
+        resetNovaTrail(missile);
         const target = allTargets.length > 0 ? allTargets[Math.floor(Math.random() * allTargets.length)] : null;
         missile.speed = 120 + Math.random() * 100;
         missile.damage = 120 * player.damageMult;
@@ -1222,7 +1349,6 @@ function useSupernova() {
         missile.isHoming = true;
         missile.target = target;
         missile.reacquireTimer = 0;
-        missile.color = 0xffea00;
         missile.turnSpeed = 12;
         missile.timeOffset = Math.random() * 10;
         missile.wobbleFreq = 25;
@@ -1839,7 +1965,7 @@ function updateCombat(delta, time) {
         m.mesh.position.addScaledVector(m.dir, m.speed * delta);
         m.mesh.quaternion.setFromUnitVectors(scratch.forward.set(0, 0, 1), m.dir);
         
-        if(m.halo) {
+        if(m.kind === 'orb' && m.halo) {
             m.halo.rotation.z += delta * 10;
             m.halo.rotation.x += delta * 5;
         }
@@ -1851,6 +1977,8 @@ function updateCombat(delta, time) {
             wobble.addScaledVector(right, Math.sin(m.timeOffset * m.wobbleFreq));
             m.mesh.position.addScaledVector(wobble, m.wobbleAmp * delta * 15);
         }
+
+        if (m.kind === 'nova') updateNovaVisuals(m, delta);
 
         const missileEnd = scratch.missileEnd.copy(m.mesh.position);
         const collisionType = findMissileCollision(missileStart, missileEnd, targetBuffer);
