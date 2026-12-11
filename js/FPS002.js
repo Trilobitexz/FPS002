@@ -1117,14 +1117,14 @@ function fireWeapon1() {
     missile.speed = 200;
     missile.damage = weapon.damage * player.damageMult;
     missile.life = 3.5;
-    missile.isHoming = true;
+    missile.isHoming = Boolean(shotTarget);
     missile.target = shotTarget;
     missile.reacquireTimer = 0;
     missile.color = weapon.color;
-    missile.turnSpeed = shotTarget ? 12 : 8;
+    missile.turnSpeed = 12;
     missile.timeOffset = Math.random() * 10;
     missile.wobbleFreq = 12 + Math.random() * 8;
-    missile.wobbleAmp = 3.5;
+    missile.wobbleAmp = shotTarget ? 3.5 : 0;
     missiles.push(missile);
     
     fireSide *= -1; camera.rotation.x += 0.003;
@@ -1804,12 +1804,15 @@ function updateCombat(delta, time) {
         
         if (m.isHoming) {
             let target = m.target;
-            if (target && (!target.userData || target.userData.health <= 0)) {
+            if (!target && m.kind === 'orb') {
+                m.isHoming = false;
+            } else if (target && (!target.userData || target.userData.health <= 0)) {
                 target = null;
                 m.target = null;
+                if (m.kind === 'orb') m.isHoming = false;
             }
             m.reacquireTimer -= delta;
-            if (!target && m.reacquireTimer <= 0) {
+            if (m.isHoming && m.kind !== 'orb' && !target && m.reacquireTimer <= 0) {
                 let newMinDist = Infinity;
                 for (let targetIndex = 0; targetIndex < targetBuffer.length; targetIndex++) {
                     const e = targetBuffer[targetIndex];
